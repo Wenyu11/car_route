@@ -1,6 +1,6 @@
 # CarRoute · CARLA 严格直角弯
 
-**[维护指南](docs/maintenance.md)** · [新增场景与车型示例](configs/examples/) · [训练与验收协议](docs/square.md) · [模型元数据](checkpoints/square/metadata.json)
+**[维护指南](docs/maintenance.md)** · [实车数据离线操作手册](docs/real-data.md) · [新增场景与车型示例](configs/examples/) · [训练与验收协议](docs/square.md) · [模型元数据](checkpoints/square/metadata.json)
 
 在 CARLA Town04 中驾驶 Tesla Model 3 通过两排锥桶组成的 **90° 直角走廊**。内边界、外边界和中心线各由两段正交直线组成，拐点保留锥桶。车辆按物理约束连续转弯。
 
@@ -26,7 +26,7 @@
 以下命令使用 Windows PowerShell 和 Python 3.9 x64。训练与离线验证使用单线程 CPU，无需 CARLA 引擎或原始训练数据。测试环境为 Python 3.9.9、PyTorch 2.0.1+cu117、NumPy 1.26.4、Stable-Baselines3 2.0.0。
 
 ~~~powershell
-git clone --branch codex/refactor-square https://github.com/Wenyu11/car_route.git
+git clone https://github.com/Wenyu11/car_route.git
 Set-Location car_route
 py -3.9 -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
