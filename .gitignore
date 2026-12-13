@@ -9,6 +9,7 @@ carla_0.9.15/
 
 # ---- 产物（模型/图表/日志，大二进制，不入库）----
 artifacts/
+local_docs/
 
 # ---- 数据（大数据集不入库；结构见 data/README.md）----
 data/raw/

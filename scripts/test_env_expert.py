@@ -20,7 +20,7 @@ def main():
     while not done and step < 400:
         a = env.expert_action()
         obs, r, done, trunc, info = env.step(a)
-        x, y, yaw = env._ego_pose()
+        x, y, yaw = env.ego_pose()
         traj.append((x, y, yaw, info["s"], info["lateral"]))
         step += 1
         if step % 20 == 0:
@@ -31,7 +31,7 @@ def main():
         step, info.get("success"), info.get("reason"), info.get("s"), info.get("lateral")))
     print("trajectory start: (%.1f, %.1f) yaw=%.2f" % traj[0][:3])
     print("trajectory end:   (%.1f, %.1f) yaw=%.2f" % traj[-1][:3])
-    print("final ego pose: (%.2f, %.2f, %.2f)" % env._ego_pose())
+    print("final ego pose: (%.2f, %.2f, %.2f)" % env.ego_pose())
 
     env.close()
     return 0

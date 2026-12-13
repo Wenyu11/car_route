@@ -1,53 +1,40 @@
 """Balanced, paired CARLA evaluation for the strict-corner steering networks."""
 import argparse
-import hashlib
 import json
 import time
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from carroute.common.config import load_config
-from carroute.common.geometry import to_ego_frame
-from carroute.model.square import load_actor, predict
-from carroute.simulated.scenarios import sample_layout
-
-
-def observe(env, rng, noise):
-    x, y, yaw = env._ego_pose()
-    cones = to_ego_frame(env.cones, [x, y], yaw)
-    cones += rng.normal(0., noise, cones.shape)
-    split = len(env.scenario["left_edge"])
-    return cones[:split], cones[split:]
+from carroute.model.checkpoint import digest, load_actor
+from carroute.model.square import predict
+from carroute.simulated.registry import build_env
+from carroute.scenarios.layouts import sample_layout
 
 
 def run(env, net, cfg, seed, direction, watch=False):
-    layout = sample_layout(np.random.default_rng(seed))
+    layout = sample_layout(np.random.default_rng(seed), cfg["scenario"].get("layout_ranges"))
     rng = np.random.default_rng(seed + 1000000)
-    cfg["scenario"]["turn_direction"] = direction
-    env.reset(seed=seed, options={"layout": layout})
-    assert env._current_direction == direction
-    if watch:
-        import carla
-        spectator = env._world.world.get_spectator()
+    env.reset(seed=seed, options={"layout": layout, "direction": direction})
+    if env.direction != direction:
+        raise RuntimeError("Unexpected turn direction")
     period = cfg["square"]["period"]
     trace = []
     while True:
         start = time.monotonic()
-        steer = predict(net, *observe(env, rng, cfg["sensor"]["noise_std"]))
-        speed = env._speed()
-        _, _, done, trunc, info = env.step([steer, env.pi.control(speed)])
-        x, y, yaw = env._ego_pose()
+        steer = predict(net, *env.cone_rows(rng, cfg["sensor"]["noise_std"]))
+        _, _, done, trunc, info = env.step(env.with_speed_control(steer))
+        x, y, yaw = env.ego_pose()
         trace.append([x, y, yaw, info["speed"], steer, info["lateral"]])
         if watch:
-            t = env._world.vehicle.get_transform()
-            location = t.location - t.get_forward_vector() * 4.5 + carla.Location(z=9.5)
-            spectator.set_transform(carla.Transform(location, carla.Rotation(pitch=-49, yaw=t.rotation.yaw)))
+            env.follow_vehicle()
         if done or trunc:
             break
         time.sleep(max(0., period - (time.monotonic() - start)))
-    z = env._world.vehicle.get_location().z
+    z = env.road_height
     if abs(z) > 0.5:
         raise RuntimeError(f"Unexpected road height {z}")
     return dict(seed=seed, direction=direction, layout=layout, reason=info["reason"],
@@ -56,26 +43,19 @@ def run(env, net, cfg, seed, direction, watch=False):
 
 
 def evaluate(cfg, weights, seed, pairs, out, traces=False, watch=False):
-    from carroute.simulated.carla_env import CarRouteEnv
+    if pairs < 1:
+        raise ValueError("Expected at least one pair")
+    if cfg["carla"].get("use_sync"):
+        raise ValueError("Use an asynchronous CARLA instance")
+    scenario = cfg["scenario"]
+    if not scenario["strict_corner"] or scenario.get("type", "square_turn") != "square_turn":
+        raise ValueError("Square policies require strict right angles")
     torch.set_num_threads(1)
     net = load_actor(weights)
-    server = cfg["carla"]
-    if server.get("use_sync"):
-        raise ValueError("Use the asynchronous square.yaml configuration")
-    env = CarRouteEnv(cfg, host=server["host"], port=server["port"])
-    digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+    checksum = digest(weights)
     rows = []
     out.parent.mkdir(exist_ok=True, parents=True)
-    previous_camera = None
-    try:
-        env._ensure_world()
-        world = env._world.world
-        if world.get_map().name.split("/")[-1] != "Town04" or world.get_settings().synchronous_mode:
-            raise RuntimeError("Start an asynchronous Town04 instance")
-        if not cfg["scenario"]["strict_corner"]:
-            raise ValueError("Strict corners required")
-        if watch:
-            previous_camera = world.get_spectator().get_transform()
+    with closing(build_env(cfg, "carla")) as env, env.evaluation_session(watch) as version:
         for i in range(pairs):
             for direction in ("left", "right"):
                 row, trace = run(env, net, cfg, seed + i, direction, watch)
@@ -83,14 +63,10 @@ def evaluate(cfg, weights, seed, pairs, out, traces=False, watch=False):
                 if traces:
                     row["trace"] = np.round(trace, 5).tolist()
                 rows.append(row)
-                report = dict(sha256=digest,
-                              carla=env._world.client.get_server_version(), config=cfg["square"],
+                report = dict(sha256=checksum,
+                              carla=version, config=cfg["square"],
                               total=len(rows), successes=sum(r["success"] for r in rows), episodes=rows)
                 out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
-    finally:
-        env.close()
-        if previous_camera is not None:
-            world.get_spectator().set_transform(previous_camera)
     for direction in ("left", "right"):
         wins = sum(row["success"] for row in rows if row["direction"] == direction)
         print(f"{direction} {wins}/{pairs}")
@@ -98,7 +74,7 @@ def evaluate(cfg, weights, seed, pairs, out, traces=False, watch=False):
     return report["successes"] / len(rows)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--config", default="configs/square.yaml")
     p.add_argument("--weights", type=Path, default=Path("checkpoints/square/ppo.npz"))
@@ -108,7 +84,7 @@ if __name__ == "__main__":
     p.add_argument("--traces", action="store_true")
     p.add_argument("--watch", action="store_true", help="Follow the car with the CARLA spectator")
     p.add_argument("--min-rate", type=float, default=0., help="Exit 1 below this overall rate")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     if args.pairs < 1:
         p.error("pairs must be positive")
     if not 0 <= args.min_rate <= 1:
@@ -116,3 +92,7 @@ if __name__ == "__main__":
     rate = evaluate(load_config(args.config), args.weights, args.seed, args.pairs, args.out, args.traces, args.watch)
     if rate < args.min_rate:
         raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

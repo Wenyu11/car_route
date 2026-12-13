@@ -1,4 +1,6 @@
+include: [vehicles/model3_square.yaml]
 scenario:
+  type: square_turn
   strict_corner: true
   turn_direction: random
   entry_len: 6.0
@@ -8,9 +10,39 @@ carla:
   spawn_origin: {x: 202.0, y: 237.0, yaw: 90.0}
 expert:
   target_speed: 3.0
+  tracking_radius: 5.3
+  outward_offset: 0.87
+  exit_offset: 0.20
+  preview: 0.34
+  transition: 0.55
+  feedforward: 0.51
+  lateral_gain: 0.36
+  heading_gain: 1.45
 square:
+  hidden: [64, 64]
   seed: 31415
   demos: 192
   epochs: 55
   ppo_steps: 32768
   period: 0.05
+  dynamics:
+    cone_radius: 0.44
+    lag_distance: 0.27
+    step_distance: [0.09, 0.23]
+    steering_gain: [0.98, 1.05]
+    pose_noise: [0.018, 0.018, 0.004]
+    entry_noise: 0.06
+    max_steps: 230
+  bc:
+    lr: 0.002
+    final_lr: 0.0003
+    batch_size: 512
+    pose_jitter: [0.24, 0.20, 0.09]
+    exploration: 0.045
+  ppo:
+    n_steps: 1024
+    batch_size: 128
+    n_epochs: 3
+    learning_rate: 0.00001
+    target_kl: 0.01
+    log_std_init: -3.0

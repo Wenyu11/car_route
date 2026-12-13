@@ -19,8 +19,8 @@ def _obs(n=2, h=96, w=96, state_dim=3):
     }
 
 
-def test_registry_has_three_archs():
-    assert set(available_models()) == {"bev_cnn", "mlp", "gru"}
+def test_registry_has_supported_archs():
+    assert set(available_models()) == {"bev_cnn", "mlp", "gru", "square"}
 
 
 def test_bev_cnn_forward_shape():

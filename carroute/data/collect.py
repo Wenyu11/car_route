@@ -33,7 +33,7 @@ def collect_demo(env, episodes, source="training", seed=0, verbose=True):
         successes += int(info.get("success", False))
         if verbose:
             print(f"ep{ep}: success={info.get('success')} s={info.get('s', 0):.1f} "
-                  f"dir={getattr(env, '_current_direction', '?')}")
+                  f"dir={env.direction}")
     arrays = {
         "bev": np.stack(bev).astype(np.float32),
         "state": np.stack(state).astype(np.float32),
@@ -58,7 +58,7 @@ def collect_to_store(env, episodes, store, source="training", prefix="demos"):
     return path, dataset, successes
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description="专家示范采集（离线 / CARLA 统一）")
     p.add_argument("--config", default="configs/scenario.yaml")
     p.add_argument("--backend", choices=["kinematic", "carla"], default="kinematic")
@@ -66,7 +66,7 @@ def main():
     p.add_argument("--out", default=None, help="直接写单个 npz（不走 DataStore）")
     p.add_argument("--source", choices=["training", "dagger", "real"], default="training")
     p.add_argument("--store-root", default="data")
-    args = p.parse_args()
+    args = p.parse_args(argv)
 
     config = load_config(args.config)
     episodes = args.episodes or config.get("collect", {}).get("episodes", 20)

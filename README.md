@@ -1,5 +1,7 @@
 # CarRoute · CARLA 严格直角弯
 
+**[维护指南](docs/maintenance.md)** · [新增场景与车型示例](configs/examples/) · [训练与验收协议](docs/square.md) · [模型元数据](checkpoints/square/metadata.json)
+
 在 CARLA Town04 中驾驶 Tesla Model 3 通过两排锥桶组成的 **90° 直角走廊**。内边界、外边界和中心线各由两段正交直线组成，拐点保留锥桶。车辆按物理约束连续转弯。
 
 **CARLA 验收通过 60/60**。30 个随机布局各测左、右一次，左转 30/30，右转 30/30。PPO 转向网络使用两排已分组、按行驶方向排序的仿真锥桶坐标，加入标准差 5 cm 的位置噪声。PI 控制油门与制动，目标速度 3 m/s。模型未使用相机图像。成绩只适用于本次仿真条件，未证明新地图、锥桶缺失或实车中的通过率。
@@ -17,17 +19,19 @@
 
 两批 CARLA 测试中，每集最大绝对横偏的均值为 1.110 m，最大值为 1.138 m。横偏相对于直角中心线计算。离线环境采用随机化的自行车模型和矩形车身碰撞近似，CARLA 采用车辆物理和碰撞传感器。两者应分别解读。详见[训练、输入假设与复核协议](docs/square.md)。
 
+重构回归在相同 30 个布局、相同权重下再次通过 [40/40](results/refactor_holdout.json) 和 [20/20](results/refactor_confirm.json)。这是复测，不能按 120 个独立样本解读。回归样本见 [tests/square_baseline.json](tests/square_baseline.json)。
+
 ## 1. 安装与离线验证
 
 以下命令使用 Windows PowerShell 和 Python 3.9 x64。训练与离线验证使用单线程 CPU，无需 CARLA 引擎或原始训练数据。测试环境为 Python 3.9.9、PyTorch 2.0.1+cu117、NumPy 1.26.4、Stable-Baselines3 2.0.0。
 
 ~~~powershell
-git clone https://github.com/Wenyu11/car_route.git
+git clone --branch codex/refactor-square https://github.com/Wenyu11/car_route.git
 Set-Location car_route
 py -3.9 -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install -r requirements.txt
-& $py -m scripts.check_square
+& $py -m carroute check-square
 ~~~
 
 最后一条命令加载仓库中的 [bc.npz](checkpoints/square/bc.npz) 和 [ppo.npz](checkpoints/square/ppo.npz)，输出 64 集离线评分与 SHA-256。发布版 PPO 摘要为
@@ -42,14 +46,14 @@ $py = ".\.venv\Scripts\python.exe"
 
 ~~~powershell
 & $py -m pip install carla==0.9.15
-& $py -m carroute.eval.square --pairs 1 --watch --traces --out artifacts/demo.json
+& $py -m carroute eval-square --pairs 1 --watch --traces --out artifacts/demo.json
 ~~~
 
 正式验收时关闭跟车视角，分开保存两批结果。
 
 ~~~powershell
-& $py -m carroute.eval.square --seed 70000 --pairs 20 --min-rate 0.90 --traces --out artifacts/holdout.json
-& $py -m carroute.eval.square --seed 71000 --pairs 10 --min-rate 0.90 --traces --out artifacts/confirm.json
+& $py -m carroute eval-square --seed 70000 --pairs 20 --min-rate 0.90 --traces --out artifacts/holdout.json
+& $py -m carroute eval-square --seed 71000 --pairs 10 --min-rate 0.90 --traces --out artifacts/confirm.json
 & $py -m scripts.plot_square artifacts/holdout.json --out artifacts/turns.png
 ~~~
 
@@ -58,20 +62,21 @@ $py = ".\.venv\Scripts\python.exe"
 ## 3. 从头训练
 
 ~~~powershell
-& $py -m carroute.train.square --config configs/square.yaml --out artifacts/square
-& $py -m scripts.check_square --directory artifacts/square
-& $py -m carroute.eval.square --weights artifacts/square/ppo.npz --seed 72000 --pairs 2 --out artifacts/retrained.json
+& $py -m carroute train-square --config configs/square.yaml --out artifacts/square
+& $py -m carroute check-square --directory artifacts/square
+& $py -m carroute eval-square --weights artifacts/square/ppo.npz --seed 72000 --pairs 2 --out artifacts/retrained.json
 ~~~
 
-最后一条命令需要 CARLA。前两条也可通过 scripts/run_offline.ps1 执行。训练自动生成示范与纠偏样本，先做行为克隆，再用 PPO 微调。输出包含 bc.npz、ppo.npz 和 training.json。默认不会覆盖仓库中的权重。在本机独立训练两次，两个阶段的权重哈希均一致。跨平台浮点计算可能不同。
+最后一条命令需要 CARLA。前两条也可通过 scripts/run_offline.ps1 执行。训练自动生成示范与纠偏样本，先做行为克隆，再用 PPO 微调。输出包含 bc.npz、ppo.npz、training.json 和 metadata.json。默认不会覆盖仓库中的权重。在本机独立训练两次，两个阶段的权重哈希均一致。跨平台浮点计算可能不同。
 
 ## 4. 代码与测试
 
 | 文件 | 作用 |
 |---|---|
 | [配置](configs/square.yaml) | 入口和出口长度、出生点、控速、训练与评估周期 |
-| [场景](carroute/simulated/scenario.py) · [随机化](carroute/simulated/scenarios.py) | 锥桶间距、直线长度、宽度、初始扰动 |
-| [策略](carroute/model/square.py) | 拟合正交边界、镜像归一化、MLP 推理与 NPZ 读写 |
+| [场景](carroute/scenarios/square_turn.py) · [随机化](carroute/scenarios/layouts.py) | 锥桶间距、直线长度、宽度、初始扰动 |
+| [感知](carroute/perception/cone_fitting.py) · [网络](carroute/model/square.py) · [权重](carroute/model/checkpoint.py) | 角点拟合、镜像归一化、网络推理与文件校验 |
+| [环境基类](carroute/simulated/base.py) · [规划](carroute/planning/square_expert.py) · [控制](carroute/control/) | 赛道接口、专家示范、PI 控速和路径跟踪 |
 | [训练环境](carroute/simulated/square.py) · [训练](carroute/train/square.py) | 车辆代理模型、专家示范、BC 和 PPO |
 | [CARLA 评估](carroute/eval/square.py) | 配对复测、跟车视角、轨迹与成功率 |
 

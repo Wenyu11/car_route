@@ -6,7 +6,7 @@ import torch
 from stable_baselines3 import PPO
 
 from carroute.common.config import load_config
-from carroute.model.registry import build_model
+from carroute.model.registry import build_bev_model
 from carroute.simulated.registry import build_env as build_eval_env
 
 
@@ -15,7 +15,7 @@ def load_policy(config, bc_path, rl_path):
     if rl_path:
         return PPO.load(rl_path, device="cpu"), "rl"
     arch = config.get("model", {}).get("arch", "bev_cnn")
-    net = build_model(arch, config)
+    net = build_bev_model(arch, config)
     net.load_state_dict(torch.load(bc_path, map_location="cpu"))
     net.eval()
     return net, "bc"
@@ -40,13 +40,6 @@ def symmetric_action(policy, kind, obs):
     return (original + mirror) * 0.5
 
 
-def _record_state(env, backend, info):
-    if backend == "carla":
-        x, y, yaw = env._ego_pose()
-        return float(x), float(y), float(yaw), float(info.get("speed", 0.0))
-    return float(env._x), float(env._y), float(env._yaw), float(env._v)
-
-
 def run_episode(config, policy, kind, direction, seed, backend="kinematic", record=False):
     """跑一集，返回记录 dict（success/reason/reward/steps/max_lateral/final_s，record 时含轨迹）。"""
     cfg = dict(config)
@@ -55,12 +48,12 @@ def run_episode(config, policy, kind, direction, seed, backend="kinematic", reco
         cfg["scenario"]["turn_direction"] = direction
     env = build_eval_env(cfg, backend, seed=seed)
     try:
-        return _rollout(env, policy, kind, seed, backend, record)
+        return _rollout(env, policy, kind, seed, record)
     finally:
         env.close()
 
 
-def _rollout(env, policy, kind, seed, backend, record):
+def _rollout(env, policy, kind, seed, record):
     obs, _ = env.reset(seed=seed)
     done = False
     total_r = 0.0
@@ -73,7 +66,8 @@ def _rollout(env, policy, kind, seed, backend, record):
         done = term or trunc
         max_lat = max(max_lat, abs(float(info.get("lateral", 0.0))))
         if record:
-            x, y, yaw, v = _record_state(env, backend, info)
+            x, y, yaw = map(float, env.ego_pose())
+            v = float(info["speed"])
             traj.append([x, y])
             yaws.append(yaw)
             speeds.append(v)
@@ -82,7 +76,7 @@ def _rollout(env, policy, kind, seed, backend, record):
         "success": bool(info.get("success", False)),
         "reason": info.get("reason", "unknown"),
         "reward": float(total_r),
-        "steps": int(env._step),
+        "steps": int(env.steps),
         "max_lateral": float(max_lat),
         "final_s": float(info.get("s", 0.0)),
     }

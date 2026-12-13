@@ -124,7 +124,7 @@ def train(config, bc_path, checkpoint_path):
     return RLTrainer(config).train(bc_path, checkpoint_path)
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description="RL (PPO) 训练")
     p.add_argument("--config", default="configs/rl.yaml")
     p.add_argument("--bc", default=None)
@@ -132,7 +132,7 @@ def main():
     p.add_argument("--total-timesteps", type=int, default=None)
     p.add_argument("--n-envs", type=int, default=None)
     p.add_argument("--device", default=None)
-    args = p.parse_args()
+    args = p.parse_args(argv)
     config = load_config(args.config)
     if args.total_timesteps is not None:
         config["rl"]["total_timesteps"] = args.total_timesteps

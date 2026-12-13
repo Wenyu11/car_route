@@ -1,0 +1,10 @@
+# Small offline smoke run, not a deployable policy.
+include: [../square.yaml]
+square:
+  hidden: [32, 16]
+  demos: 4
+  epochs: 2
+  ppo_steps: 256
+  ppo:
+    n_steps: 128
+    batch_size: 32

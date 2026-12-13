@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from carroute.common.config import load_config
 from carroute.data.dataset import load_torch_tensors
-from carroute.model.registry import build_model
+from carroute.model.registry import build_bev_model
 from carroute.train.base import Trainer
 
 
@@ -25,7 +25,7 @@ class BCTrainer(Trainer):
     def __init__(self, config):
         super().__init__(config)
         arch = config.get("model", {}).get("arch", "bev_cnn")
-        self.model = build_model(arch, config)
+        self.model = build_bev_model(arch, config)
 
     def train(self, dataset_path, checkpoint_path):
         cfg = self.config["bc"]
@@ -87,12 +87,12 @@ def train(config, dataset_path, checkpoint_path):
     return BCTrainer(config).train(dataset_path, checkpoint_path)
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description="BC 训练")
     p.add_argument("--config", default="configs/bc.yaml")
     p.add_argument("--dataset", default=None)
     p.add_argument("--checkpoint", default=None)
-    args = p.parse_args()
+    args = p.parse_args(argv)
     config = load_config(args.config)
     dataset = args.dataset or config["bc"].get("demos_path", "artifacts/demos.npz")
     checkpoint = args.checkpoint or config["bc"].get("checkpoint", "artifacts/bc.pt")

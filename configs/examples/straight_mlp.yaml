@@ -1,0 +1,7 @@
+include: [straight.yaml]
+model:
+  arch: mlp
+bc:
+  epochs: 3
+  batch_size: 32
+  log_path: artifacts/straight_mlp.csv

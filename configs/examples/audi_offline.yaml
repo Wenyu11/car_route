@@ -1,0 +1,4 @@
+# Reusing a built-in vehicle type on a straight test course.
+include: [straight.yaml]
+vehicle:
+  type: audi_a2

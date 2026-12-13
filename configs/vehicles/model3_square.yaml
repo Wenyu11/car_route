@@ -1,0 +1,11 @@
+# Physical CARLA dimensions. BEV experiments keep their original nominal values.
+vehicle:
+  type: model3
+  wheelbase: 3.0
+  length: 4.792
+  half_width: 1.082
+  rear_axle_offset: 1.41
+env:
+  # Preserve the historical centre-distance fallback (0.9 + 0.3 m).
+  car_half_width: 0.9
+  cone_radius: 0.3

@@ -13,10 +13,19 @@ def _kinematic(config, seed):
 def _carla(config, seed):
     from carroute.simulated.carla_env import CarRouteEnv
 
-    return CarRouteEnv(config, seed=seed)
+    server = config.get("carla", {})
+    return CarRouteEnv(config, seed=seed, host=server.get("host", "127.0.0.1"),
+                       port=server.get("port", 2000), town=server.get("town", "Town04"))
+
+
+def _square(config, seed):
+    from carroute.simulated.square import SquareEnv
+
+    return SquareEnv(config, seed=seed)
 
 
 BACKEND_REGISTRY = {
+    "square": _square,
     "kinematic": _kinematic,
     "carla": _carla,
 }

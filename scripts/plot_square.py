@@ -10,7 +10,7 @@ from matplotlib.patches import Polygon
 import numpy as np
 
 from carroute.common.config import load_config
-from carroute.simulated.scenario import build_scenario
+from carroute.scenarios.square_turn import build_scenario
 
 
 def plot(report, out):

@@ -2,13 +2,13 @@
 
 不同车型差异：
   - 运动学：wheelbase（轴距）、max_steer_angle（最大前轮转角）、half_width（半宽）、max_accel
-  - 尺寸：length（车长，供外观/未来碰撞扩展）
+  - 尺寸：length（车长）、rear_axle_offset（原点至后轴距离），单位为米
   - CARLA：carla_blueprint（蓝图名）、spawn_z（出生高度）
 
-config 仅暴露 vehicle.type，其余参数由本表提供；如某份 YAML 显式写了 env.*
-同名键，仍优先于本表（保持向后兼容）。
+The vehicle section can override a preset, or define all fields for a new type.
+The generic route environments still honour historical env.* overrides.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,7 @@ class VehicleSpec:
     max_accel: float          # 最大纵向加速度 (m/s^2)，运动学后端用
     carla_blueprint: str      # CARLA 蓝图名
     spawn_z: float = 0.3      # CARLA 出生高度 (m)
+    rear_axle_offset: float = 0.0
 
 
 VEHICLE_REGISTRY = {
@@ -60,4 +61,16 @@ def get_vehicle(name):
 
 def vehicle_from_config(config):
     """从 config 的 vehicle.type 取车型（默认 model3）。"""
-    return get_vehicle(config.get("vehicle", {}).get("type", "model3"))
+    settings = dict(config.get("vehicle", {}))
+    name = settings.pop("type", "model3")
+    try:
+        if name in VEHICLE_REGISTRY:
+            vehicle = replace(get_vehicle(name), **settings)
+        else:
+            vehicle = VehicleSpec(name=name, **settings)
+    except TypeError as exc:
+        raise ValueError(f"Invalid vehicle profile {name!r}: {exc}") from exc
+    dimensions = (vehicle.wheelbase, vehicle.half_width, vehicle.length, vehicle.max_steer_angle)
+    if not all(value > 0 for value in dimensions):
+        raise ValueError("Vehicle dimensions and max steering angle must be positive")
+    return vehicle

@@ -2,8 +2,10 @@
 from carroute.train.bc import BCTrainer
 from carroute.train.dagger import DAggerTrainer
 from carroute.train.rl import RLTrainer
+from carroute.train.square import SquareTrainer
 
 TRAIN_REGISTRY = {
+    "square": SquareTrainer,
     "bc": BCTrainer,
     "rl": RLTrainer,
     "dagger": DAggerTrainer,

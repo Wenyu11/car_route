@@ -1,5 +1,6 @@
 """YAML 配置加载 + 全量默认配置。"""
 import copy
+from pathlib import Path
 
 import yaml
 
@@ -137,7 +138,23 @@ def deep_merge(base, override):
     return base
 
 
-def load_config(path):
-    with open(path, "r", encoding="utf-8") as f:
+def _read_profile(path, parents=()):
+    path = path.resolve()
+    if path in parents:
+        raise ValueError(f"Config include cycle: {path}")
+    with path.open(encoding="utf-8") as f:
         cfg = yaml.safe_load(f) or {}
-    return deep_merge(copy.deepcopy(DEFAULTS), cfg)
+    if not isinstance(cfg, dict):
+        raise ValueError(f"Expected YAML mapping: {path}")
+    includes = cfg.pop("include", [])
+    if not isinstance(includes, list):
+        raise ValueError(f"Expected a list of relative includes: {path}")
+    merged = {}
+    for include in includes:
+        deep_merge(merged, _read_profile(path.parent / include, parents + (path,)))
+    return deep_merge(merged, cfg)
+
+
+def load_config(path):
+    """Defaults < includes in declared order < local keys. Never modify DEFAULTS."""
+    return deep_merge(copy.deepcopy(DEFAULTS), _read_profile(Path(path)))

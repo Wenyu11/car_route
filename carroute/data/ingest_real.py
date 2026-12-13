@@ -17,7 +17,7 @@ import numpy as np
 
 from carroute.data.dataset import TransitionDataset
 from carroute.data.schema import SCHEMA_VERSION
-from carroute.simulated.sensor import rasterize_bev
+from carroute.perception.bev import rasterize_bev
 
 DEFAULT_SENSOR = {
     "bev_h": 96, "bev_w": 96,

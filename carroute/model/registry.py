@@ -2,8 +2,10 @@
 from carroute.model.bev_cnn import BevCnnPolicy
 from carroute.model.gru import GruPolicy
 from carroute.model.mlp import MLPPolicy
+from carroute.model.square import SquareActor
 
 MODEL_REGISTRY = {
+    "square": SquareActor,
     "bev_cnn": BevCnnPolicy,
     "mlp": MLPPolicy,
     "gru": GruPolicy,
@@ -17,6 +19,12 @@ def build_model(name, config):
             f"未知模型架构 '{name}'（可选: {sorted(MODEL_REGISTRY)}）"
         )
     return MODEL_REGISTRY[name].from_config(config)
+
+
+def build_bev_model(name, config):
+    if name == "square":
+        raise ValueError("Use train-square / eval-square for the 3-feature steering model")
+    return build_model(name, config)
 
 
 def available_models():

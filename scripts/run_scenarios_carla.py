@@ -28,7 +28,7 @@ from carroute.eval.runner import act, symmetric_action, load_policy as load_chec
 from carroute.simulated.registry import build_env
 
 from carroute.common.config import load_config
-from carroute.simulated.scenarios import LAYOUT_RANGES, sample_layout
+from carroute.scenarios.layouts import LAYOUT_RANGES, sample_layout
 
 ART = "artifacts"
 
@@ -45,34 +45,17 @@ def pick_action(policy, kind, obs):
 
 
 def ego_pose(env):
-    if hasattr(env, "_ego_pose"):
-        return env._ego_pose()
-    return float(env._x), float(env._y), float(env._yaw)
+    return env.ego_pose()
 
 
 def follow_spectator(env):
-    """镜头跟随自车（仅 CARLA）。失败静默忽略。"""
-    world = getattr(env, "_world", None)
-    if world is None or getattr(world, "vehicle", None) is None:
-        return
-    try:
-        import carla
-
-        spec = world.world.get_spectator()
-        t = world.vehicle.get_transform()
-        spec.set_transform(
-            carla.Transform(
-                t.location + carla.Location(x=-10.0, y=0.0, z=7.0),
-                carla.Rotation(pitch=-22.0, yaw=t.rotation.yaw),
-            )
-        )
-    except Exception:  # noqa: BLE001 - 无渲染/无 spectator 时忽略
-        pass
+    if hasattr(env, "follow_vehicle"):
+        env.follow_vehicle()
 
 
 def run_episode(env, policy, kind, ep_seed, layout, spectator):
     obs, _ = env.reset(seed=ep_seed, options={"layout": layout})
-    direction = getattr(env, "_current_direction", None)
+    direction = env.direction
     traj, yaws, speeds, actions = [], [], [], []
     vertical_speeds = []
     max_lateral, total_r = 0.0, 0.0
@@ -84,7 +67,7 @@ def run_episode(env, policy, kind, ep_seed, layout, spectator):
             predict = symmetric_action if env.cfg.get("eval", {}).get("mirror") else pick_action
             a = predict(policy, kind, obs)
             if env.cfg.get("carla", {}).get("pi_speed", False):
-                a = np.array([a[0], env.pi.control(env._speed())], dtype=np.float32)
+                a = env.with_speed_control(a[0])
         obs, r, term, trunc, info = env.step(a)
         total_r += float(r)
         x, y, yaw = ego_pose(env)

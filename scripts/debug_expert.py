@@ -12,18 +12,20 @@ obs, info = env.reset(seed=0)
 print(f"goal = {env.goal:.2f}")
 print(f"path shape = {env.path.shape}")
 print(f"cones count = {len(env.cones)}")
-print(f"start pos = ({env._x:.2f}, {env._y:.2f}) yaw={env._yaw:.2f}")
+x, y, yaw = env.ego_pose()
+print(f"start pos = ({x:.2f}, {y:.2f}) yaw={yaw:.2f}")
 
 for i in range(300):
     act = env.expert_action()
     obs, rew, done, trunc, info = env.step(act)
-    s, lat, tyaw = project_to_path(env.path, np.array([env._x, env._y]))
-    herr = heading_error(tyaw, env._yaw)
+    x, y, yaw = env.ego_pose()
+    s, lat, tyaw = project_to_path(env.path, np.array([x, y]))
+    herr = heading_error(tyaw, yaw)
     if i % 5 == 0 or done or trunc:
         print(
             f"step {i:3d} | act=[{act[0]:+.3f},{act[1]:+.3f}] "
-            f"pos=({env._x:+6.2f},{env._y:+6.2f}) yaw={env._yaw:+5.2f} "
-            f"s={s:6.2f} lat={lat:+5.2f} herr={herr:+5.2f} v={env._v:4.2f} "
+            f"pos=({x:+6.2f},{y:+6.2f}) yaw={yaw:+5.2f} "
+            f"s={s:6.2f} lat={lat:+5.2f} herr={herr:+5.2f} v={env.speed():4.2f} "
             f"collided={info['collided']} | info={info['reason']} rew={rew:+.2f}"
         )
     if done or trunc:

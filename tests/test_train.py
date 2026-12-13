@@ -21,8 +21,8 @@ def test_success_rate_counts_completed_episodes():
     assert (cb._succ, cb._eps) == (1, 2)
 
 
-def test_registry_has_three_trainers():
-    assert set(available_trainers()) == {"bc", "rl", "dagger"}
+def test_registry_has_supported_trainers():
+    assert set(available_trainers()) == {"bc", "rl", "dagger", "square"}
 
 
 def test_build_trainer_returns_instances():

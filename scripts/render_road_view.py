@@ -42,8 +42,7 @@ def wait_frame(world, timeout=5.0):
 
 def run_and_capture(env, policy, kind, ep_seed, layout, direction):
     obs, _ = env.reset(seed=ep_seed, options={"layout": layout})
-    world = env._world
-    world.attach_topdown_camera(height=CAM_HEIGHT, pitch=-90.0,
+    env.attach_topdown_camera(height=CAM_HEIGHT, pitch=-90.0,
                                 fov=CAM_FOV, image_size=CAM_SIZE)
     frames = []  # (frame, step, s, speed, yaw)
     done = False
@@ -54,12 +53,12 @@ def run_and_capture(env, policy, kind, ep_seed, layout, direction):
         step += 1
         x, y, yaw = ego_pose(env)
         if step in MILESTONES:
-            f = wait_frame(world)
+            f = wait_frame(env)
             if f is not None:
                 frames.append((f, step, float(info.get("s", 0.0)),
                                float(info.get("speed", 0.0)), float(yaw)))
         done = term or trunc
-    f = wait_frame(world, timeout=2.0)
+    f = wait_frame(env, timeout=2.0)
     if f is not None:
         frames.append((f, step, float(info.get("s", 0.0)),
                        float(info.get("speed", 0.0)), float(yaw)))
@@ -129,7 +128,7 @@ def main():
         for i, (s, lay) in enumerate(zip(seeds, layouts)):
             # 方向由 env 的 random/固定逻辑决定；这里读 reset 后实际方向
             frames, info = run_and_capture(env, policy, kind, s, lay, args.direction)
-            direction = getattr(env, "_current_direction", args.direction)
+            direction = env.direction
             success = bool(info.get("success", False))
             scenes.append((direction, success, frames))
             print(f"[{i}] {direction} success={success} frames={len(frames)} "

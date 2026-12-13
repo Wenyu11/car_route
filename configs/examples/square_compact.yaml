@@ -1,0 +1,4 @@
+# Full training schedule with a smaller second hidden layer.
+include: [../square.yaml]
+square:
+  hidden: [64, 32]
