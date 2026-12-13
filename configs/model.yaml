@@ -1,0 +1,11 @@
+# 模型架构配置（load_config 合并进 DEFAULTS；通过 model.arch 切换架构）
+model:
+  arch: bev_cnn      # bev_cnn / mlp / gru
+  state_dim: 3
+  bev_out: 128
+  state_out: 32
+  hidden: 128
+  mlp_downsample: 24
+  mlp_hidden: 256
+  gru_hidden: 128
+  gru_layers: 1

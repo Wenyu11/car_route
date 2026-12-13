@@ -1,0 +1,16 @@
+# 场景与示范采集配置（左/右/随机 直角转弯）
+scenario:
+  turn_direction: random   # left / right / random
+  entry_len: 6.0
+  exit_len: 4.0
+  turn_radius: 5.0   # 需 > 车辆最小转弯半径 3.65m（wheelbase/tan(max_steer_angle)）
+  corridor_half_width: 2.5   # CARLA 实车车身转弯前角外摆 ~1.4m，1.75 会碰外侧锥桶
+  cone_spacing: 1.0
+  # preset: right_angle_default  # 可选：用 carroute.simulated.scenarios 预设覆盖以上几何参数
+
+vehicle:
+  type: model3   # 车型注册键，见 carroute/simulated/vehicle.py（model3 / audi_a2）
+
+collect:
+  episodes: 40
+  out: artifacts/demos.npz

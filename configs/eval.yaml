@@ -1,0 +1,9 @@
+# 评估配置
+scenario:
+  turn_direction: random
+
+eval:
+  episodes: 100
+  use_rl: true
+  bc_path: artifacts/bc.pt
+  rl_path: artifacts/rl.zip

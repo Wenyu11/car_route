@@ -1,0 +1,11 @@
+# 行为克隆训练配置
+scenario:
+  turn_direction: random
+
+bc:
+  epochs: 100
+  batch_size: 128
+  lr: 0.001
+  val_split: 0.1
+  demos_path: artifacts/demos.npz
+  checkpoint: artifacts/bc.pt

@@ -1,0 +1,27 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# ---- CARLA 引擎（数 GB，第三方资源，含许可，不上传）----
+carla_0.9.15/
+
+# ---- 产物（模型/图表/日志，大二进制，不入库）----
+artifacts/
+
+# ---- 数据（大数据集不入库；结构见 data/README.md）----
+data/raw/
+data/processed/
+data/manifest.json
+
+# ---- 临时 / 草稿 ----
+.tmp*/
+.tmp*.txt
+.tmp*.py
+*.log
+
+# ---- 系统 ----
+Thumbs.db
+Desktop.ini
+.DS_Store
