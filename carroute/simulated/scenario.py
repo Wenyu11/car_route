@@ -33,6 +33,14 @@ def resample_uniform(points, spacing):
     return np.stack([x, y], axis=1)
 
 
+def _square_edge(x, y, sign, offset, spacing):
+    # Sample each arm separately to retain the exact vertex even at coarse spacing.
+    corner = [x - sign * offset, offset]
+    incoming = resample_uniform([[0., offset], corner], spacing)
+    outgoing = resample_uniform([corner, [corner[0], sign * y]], spacing)
+    return np.vstack((incoming[:-1], outgoing))
+
+
 def build_scenario(config):
     """生成锥桶直角转弯赛道。
 
@@ -55,12 +63,23 @@ def build_scenario(config):
     cone_spacing = float(config["cone_spacing"])
 
     assert turn_direction in ("left", "right")
-    assert turn_radius > hw + 0.5, "内圈半径 (R - 半宽) 过小，赛道不可行"
-
-    path, yaw = build_reference_path(entry_len, turn_radius, turn_direction, exit_len, ds=ds)
-
-    left_edge = resample_uniform(offset_polyline(path, yaw, +hw), cone_spacing)
-    right_edge = resample_uniform(offset_polyline(path, yaw, -hw), cone_spacing)
+    if config.get("strict_corner", True):
+        # Preserve legacy endpoints. The old radius is only a straight length
+        # extension here. Neither boundary nor the centerline contains an arc.
+        x, y = entry_len + turn_radius, exit_len + turn_radius
+        if min(x, y) <= hw or min(hw, ds, cone_spacing) <= 0:
+            raise ValueError("Invalid dimensions for a square corner")
+        sign = 1 if turn_direction == "left" else -1
+        path = _square_edge(x, y, sign, 0., ds)
+        yaw = np.where(path[:, 0] == x, sign * np.pi / 2, 0.)
+        left_edge = _square_edge(x, y, sign, hw, cone_spacing)
+        right_edge = _square_edge(x, y, sign, -hw, cone_spacing)
+    else:
+        if turn_radius <= hw + 0.5:
+            raise ValueError("Arc radius too small")
+        path, yaw = build_reference_path(entry_len, turn_radius, turn_direction, exit_len, ds=ds)
+        left_edge = resample_uniform(offset_polyline(path, yaw, +hw), cone_spacing)
+        right_edge = resample_uniform(offset_polyline(path, yaw, -hw), cone_spacing)
     cones = np.vstack([left_edge, right_edge])
 
     entry_pose = np.array([float(path[0, 0]), float(path[0, 1]), 0.0])

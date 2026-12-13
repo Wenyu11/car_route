@@ -1,0 +1,18 @@
+# 实车数据训练配置：怠速行驶、只输出转向角（action_dim=1、state_dim=2）
+model:
+  arch: bev_cnn      # bev_cnn / mlp / gru
+  state_dim: 2
+  action_dim: 1
+env:
+  idle_speed: 1.5    # 怠速固定车速 (m/s)，触发转向-only 模式
+  v_target: 1.5      # 与 idle_speed 一致，速度项奖励为 0
+collect:
+  episodes: 20
+  out: artifacts/demos_real.npz
+bc:
+  epochs: 50
+  batch_size: 128
+  lr: 0.001
+  val_split: 0.1
+  demos_path: artifacts/demos_real.npz
+  checkpoint: artifacts/bc_real.pt

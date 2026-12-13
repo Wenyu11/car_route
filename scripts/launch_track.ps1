@@ -1,12 +1,10 @@
 $ErrorActionPreference = 'SilentlyContinue'
-$dir = "C:\Users\Administrator\Downloads\CarRoute\carla_0.9.15\WindowsNoEditor"
+$dir = Join-Path (Split-Path $PSScriptRoot -Parent) 'carla_0.9.15\WindowsNoEditor'
 $engine = "$dir\CarlaUE4\Binaries\Win64\CarlaUE4-Win64-Shipping.exe"
-$trackfile = "C:\Users\Administrator\Downloads\CarRoute\engine_track_windowed.txt"
-
-# clean slate
-Get-Process | Where-Object { $_.ProcessName -like '*Carla*' } | Stop-Process -Force
-Start-Sleep -Seconds 2
-Remove-Item $trackfile -ErrorAction SilentlyContinue
+$trackfile = Join-Path (Split-Path $PSScriptRoot -Parent) 'engine_track_windowed.log'
+if (Get-Process -Name 'CarlaUE4*' -ErrorAction SilentlyContinue) {
+    throw 'CARLA is already running'
+}
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $engine

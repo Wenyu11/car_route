@@ -19,8 +19,8 @@ def _cfg(**kw):
     return c
 
 
-def test_cones_within_corridor():
-    sc = build_scenario(_cfg())
+def test_legacy_arc_cones_within_corridor():
+    sc = build_scenario(_cfg(strict_corner=False))
     path = sc["reference_path"]
     hw = 1.75
     for cone in sc["cones"]:
@@ -56,3 +56,18 @@ def test_cone_count_reasonable():
     sc = build_scenario(_cfg())
     # 每侧边长约 (6+4+pi/2*3)/1.0 ≈ 14.7 个，两侧约 30 个
     assert 20 <= len(sc["cones"]) <= 60
+
+
+def test_square_corner_both_directions():
+    for direction, sign in (("left", 1), ("right", -1)):
+        sc = build_scenario(_cfg(turn_direction=direction, cone_spacing=1.13))
+        for name, offset in (("left_edge", 1.75), ("right_edge", -1.75), ("reference_path", 0)):
+            points = sc[name]
+            vertex = [9 - sign * offset, offset]
+            assert np.sum(np.all(points == vertex, axis=1)) == 1
+            assert np.all(points[0] == [0., offset])
+            assert np.all(points[-1] == [vertex[0], sign * 7])
+            delta = np.diff(points, axis=0)
+            assert np.all(np.count_nonzero(delta, axis=1) == 1)
+            assert np.sum(np.diff(delta[:, 0] == 0)) == 1
+            assert np.all(delta[:, 0] >= 0) and np.all(sign * delta[:, 1] >= 0)

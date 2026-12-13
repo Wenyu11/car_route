@@ -1,226 +1,84 @@
-# CarRoute — 锥桶车辆直角转弯仿真（BC + RL 规划器）
+# CarRoute · CARLA 严格直角弯
 
-基于 CARLA 的锥桶直角转弯仿真场景，训练一个**端到端规划器**（输入锥桶坐标 + 自车状态，
-直接输出转向/油门刹车），采用业内成熟的 **BC（行为克隆）+ RL（强化学习，PPO 从 BC 热启动）**
-范式，参考 *Learning by Cheating (LbC, CoRL 2020)* 与 *Roach (RAL 2022)* 的「专家示范 → 模仿 →
-强化」三阶段思路。
+在 CARLA Town04 中驾驶 Tesla Model 3 通过两排锥桶组成的 **90° 直角走廊**。内边界、外边界和中心线各由两段正交直线组成，拐点保留锥桶。车辆按物理约束连续转弯。
 
-> 定位：只做**策略层（规划器）**。感知已由上游模块完成，本项目的输入就是感知产出的
-> **锥桶坐标（ego 系）+ 自车状态**，不在此复现检测/跟踪。
+**CARLA 验收通过 60/60**。30 个随机布局各测左、右一次，左转 30/30，右转 30/30。PPO 转向网络使用两排已分组、按行驶方向排序的仿真锥桶坐标，加入标准差 5 cm 的位置噪声。PI 控制油门与制动，目标速度 3 m/s。模型未使用相机图像。成绩只适用于本次仿真条件，未证明新地图、锥桶缺失或实车中的通过率。
 
----
+![Town04 首组验收轨迹。橙点为锥桶，虚线为直角中心线，绿色为车辆轨迹与近似车身轮廓](docs/square.png)
 
-## 1. 架构
+## 实测结果
 
-```
-锥桶坐标(ego系) ──► BEV 栅格化(96×96) ──► BevEncoder(CNN) ─┐
-自车状态[v,steer,throttle] ────────────► StateEncoder(MLP) ─┤► 动作 [steer, throttle/brake]∈[-1,1]
-```
+| 阶段 | 模型 | 通过 | 记录 |
+|---|---|---:|---|
+| 离线验证 | BC | 33/64（51.56%） | [训练摘要](checkpoints/square/training.json) |
+| 离线验证 | BC → PPO | 60/64（93.75%） | [训练摘要](checkpoints/square/training.json) |
+| CARLA 验收，种子 70000–70019 | PPO + PI | 40/40 | [逐集记录](results/holdout.json) |
+| CARLA 复核，种子 71000–71009 | 同一权重 | 20/20 | [逐集记录](results/confirm.json) |
 
-- **观测**：`{"bev": (1,96,96) 占据图, "state": [v/vmax, steer, throttle]}`
-- **动作**：连续 `[steer∈[-1,1], throttle/brake∈[-1,1]]`（>0 油门、<0 刹车）
-- **奖励**：进度 +1 / 横向偏移 -1 / 航向误差 -0.5 / 速度偏差 -0.1 / 转向平滑 -0.1 /
-  碰撞 -10 / 步长 -0.01 / 成功 +50；终止 = 成功 / 碰撞 / 冲出走廊 / 超时
-- **sim2real 噪声**：锥桶坐标叠加 σ 噪声、漏检、量程 20m、FOV（见 `configs`）
+两批 CARLA 测试中，每集最大绝对横偏的均值为 1.110 m，最大值为 1.138 m。横偏相对于直角中心线计算。离线环境采用随机化的自行车模型和矩形车身碰撞近似，CARLA 采用车辆物理和碰撞传感器。两者应分别解读。详见[训练、输入假设与复核协议](docs/square.md)。
 
-三阶段训练（`carroute/train/`）：
-1. **专家示范** `data/collect.py`：纯跟踪（pure-pursuit）+ PI 速度在环境里 rollout（离线/CARLA 统一）
-2. **BC** `train/bc.py`：`build_model` 构造策略（bev_cnn / mlp / gru 可切），MSE 回归专家动作
-3. **RL** `train/rl.py`：SB3 `PPO(MultiInputPolicy)`，特征提取器从 BC 权重**热启动**
-4. **DAgger** `train/dagger.py`：策略 rollout + 专家重标注，聚合增广后重训 BC
+## 1. 安装与离线验证
 
-五大模块：
-- `model` 策略架构（`--arch bev_cnn|mlp|gru`，`configs/model.yaml`）
-- `train` 训练方法（BC / RL / DAgger，`train/registry.py`）
-- `eval` 评估（MSE/MAE/RMSE/R² + 闭环成功率 + 曲线图）
-- `simulated` 仿真（车型 / 场景预设 / 双后端 kinematic|carla）
-- `data` 数据管理（训练/DAgger 增广/实车三类分区 + 统一 schema）
+以下命令使用 Windows PowerShell 和 Python 3.9 x64。训练与离线验证使用单线程 CPU，无需 CARLA 引擎或原始训练数据。测试环境为 Python 3.9.9、PyTorch 2.0.1+cu117、NumPy 1.26.4、Stable-Baselines3 2.0.0。
 
----
+~~~powershell
+git clone https://github.com/Wenyu11/car_route.git
+Set-Location car_route
+py -3.9 -m venv .venv
+$py = ".\.venv\Scripts\python.exe"
+& $py -m pip install -r requirements.txt
+& $py -m scripts.check_square
+~~~
 
-## 2. 目录结构
+最后一条命令加载仓库中的 [bc.npz](checkpoints/square/bc.npz) 和 [ppo.npz](checkpoints/square/ppo.npz)，输出 64 集离线评分与 SHA-256。发布版 PPO 摘要为
 
-```
-carroute/
-  common/       config.py(默认配置)  geometry.py(几何)  registry.py(注册表基类)
-  model/        base.py(策略接口)  registry.py(bev_cnn/mlp/gru)  bev_cnn.py  mlp.py  gru.py
-                features.py(SB3 特征提取器)
-  train/        base.py(Trainer 接口)  registry.py(bc/rl/dagger)  bc.py  rl.py  dagger.py  callbacks.py
-  eval/         metrics.py(MSE/MAE/RMSE/R²)  runner.py(统一评估)  report.py(JSON)  plot.py(曲线图)
-  simulated/    scenario.py  sensor.py  reward.py  kinematic_env.py  carla_backend.py
-                server.py  carla_env.py  reference_path.py  controller.py  collect_demo.py
-                vehicle.py(车型注册表)  scenarios.py(场景预设)  registry.py(后端工厂)  history.py(时序观测)
-  data/         schema.py  dataset.py  store.py  collect.py  ingest_real.py
-configs/        scenario.yaml  bc.yaml  rl.yaml  eval.yaml  model.yaml  dagger.yaml
-scripts/       smoke.py(离线冒烟)  train_bc.py(BC基线)  debug_expert.py(专家跟踪诊断)
-               collect_carla.py(CARLA采集示范)  eval_carla.py(CARLA评估)  test_env_expert.py(专家端到端)
-               eval_report.py(批量评估出 JSON)  plot_results.py(出效果图)  eval_carla_traj.py(CARLA轨迹)
-               run_scenarios_carla.py(随机场景复现)  run_offline.ps1  install_carla.ps1  run_server.ps1  smoke_carla.py
-tests/         无 pytest 依赖的单测（python -m tests.run_all，60 项）
-data/          数据根目录（raw/{training,dagger,real}/ + processed/ + manifest.json）
-artifacts/     模型/图表/日志（不入库）
-```
+~~~text
+0a0fc2a933bb1b92557a029593ac9dfd741ccd1be50b02b62da5e371d430ee1b
+~~~
 
----
+## 2. 在 CARLA 中观看和验收
 
-## 3. 环境说明（本机）
+单独安装 [CARLA 0.9.15 引擎](https://github.com/carla-simulator/carla/releases/tag/0.9.15)。在另一个终端从引擎目录运行 `./CarlaUE4.exe Town04 -quality-level=Low -windowed -ResX=960 -ResY=540 -carla-rpc-port=2000`。保持异步模式和路口空闲。等待地图加载完毕，回到项目窗口安装 Python 客户端，再跟车观看一组左右弯。
 
-- 工作目录 `D:\CarRoute`
-- Python 3.9，项目虚拟环境 `.venv\Scripts\python.exe`：已装 `torch 2.0.1+cu117`（CUDA 可用）、
-  `stable-baselines3 2.0.0`、`gymnasium 0.28.1`、numpy、opencv-python、carla 0.9.15
-- 系统 `D:\Python39\python.exe` 仅有 `torch 1.12.0+cpu`（无 gymnasium/SB3），
-  跑本项目请统一用 `.venv`
-- 网络：仅 aliyun pip 源可用；**github / carla 官方源被阻断**，故 CARLA 需用户提供包
+~~~powershell
+& $py -m pip install carla==0.9.15
+& $py -m carroute.eval.square --pairs 1 --watch --traces --out artifacts/demo.json
+~~~
 
----
+正式验收时关闭跟车视角，分开保存两批结果。
 
-## 4. 快速开始（离线，无需 CARLA）
+~~~powershell
+& $py -m carroute.eval.square --seed 70000 --pairs 20 --min-rate 0.90 --traces --out artifacts/holdout.json
+& $py -m carroute.eval.square --seed 71000 --pairs 10 --min-rate 0.90 --traces --out artifacts/confirm.json
+& $py -m scripts.plot_square artifacts/holdout.json --out artifacts/turns.png
+~~~
 
-1. 创建 venv 并装依赖（首次）：
-   ```powershell
-   D:\Python39\python.exe -m venv --system-site-packages .venv
-   .venv\Scripts\python.exe -m pip install "stable-baselines3==2.0.0" "gymnasium==0.28.1" pyyaml opencv-python -i http://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com
-   ```
-2. 跑单测：
-   ```powershell
-   .venv\Scripts\python.exe -m tests.run_all      # 或 D:\Python39\python.exe -m tests.run_all
-   ```
-3. 离线冒烟（小规模跑通 采集→BC→RL→评估 全链路）：
-   ```powershell
-   .venv\Scripts\python.exe -m scripts.smoke
-   ```
-4. 完整离线训练 + 评估：
-   ```powershell
-   powershell -File scripts/run_offline.ps1
-   ```
+每个 pair 含左右各一次。低于指定的整体通过率时命令返回非零退出码。异步物理的帧间隔和运行负载会影响轨迹，重复测试可能得到不同结果。评估会创建车辆、锥桶和传感器，结束后清理本次创建的对象。
 
----
+## 3. 从头训练
 
-## 5. 接入 CARLA（0.9.15，本机已跑通）
+~~~powershell
+& $py -m carroute.train.square --config configs/square.yaml --out artifacts/square
+& $py -m scripts.check_square --directory artifacts/square
+& $py -m carroute.eval.square --weights artifacts/square/ppo.npz --seed 72000 --pairs 2 --out artifacts/retrained.json
+~~~
 
-本机已完整接入 CARLA 0.9.15 并跑通端到端（服务端解压到
-`carla_0.9.15\WindowsNoEditor\`）。要点与踩坑：
+最后一条命令需要 CARLA。前两条也可通过 scripts/run_offline.ps1 执行。训练自动生成示范与纠偏样本，先做行为克隆，再用 PPO 微调。输出包含 bc.npz、ppo.npz 和 training.json。默认不会覆盖仓库中的权重。在本机独立训练两次，两个阶段的权重哈希均一致。跨平台浮点计算可能不同。
 
-1. **客户端 wheel**：用户包的 `PythonAPI/carla/dist/` 只有 cp37 wheel，本机 Python 3.9 装不上。
-   改从 aliyun 镜像装 cp39 wheel：
-   ```powershell
-   .venv\Scripts\python.exe -m pip install --no-deps --force-reinstall ^
-     http://mirrors.aliyun.com/pypi/packages/65/26/5bff24e0cd2e5dfc10c2c3e505efba2ebdd2a32881ca55fd118e6b38f59c/carla-0.9.15-cp39-cp39-win_amd64.whl
-   ```
+## 4. 代码与测试
 
-2. **第三方注入导致崩溃/卡死**（本机 Alienware，必须处理）：
-   - Nahimic 音频 OSD：停用服务 `NahimicService`、计划任务 `NahimicSvc32Run`/`NahimicSvc64Run`/`NahimicTask32`，
-     并把 `C:\ProgramData\A-Volute\DellInc.AlienwareSoundCenter\Modules\ScheduledModules\{,x64}\NahimicOSD.dll`
-     等注入 DLL 改名 `.disabled`（否则引擎崩于 NahimicOSD.dll 0xc0000005）。
-   - NVIDIA GeForce Experience 覆盖层：停用 `NvContainerLocalSystem`（`NVIDIA Share.exe`/`nvsphelper64.exe`
-     注入 GFN 运行时会让引擎运行数分钟后无日志「干净退出」）。
-   - 搜狗输入法 TSF 也会注入，但实测不影响。
+| 文件 | 作用 |
+|---|---|
+| [配置](configs/square.yaml) | 入口和出口长度、出生点、控速、训练与评估周期 |
+| [场景](carroute/simulated/scenario.py) · [随机化](carroute/simulated/scenarios.py) | 锥桶间距、直线长度、宽度、初始扰动 |
+| [策略](carroute/model/square.py) | 拟合正交边界、镜像归一化、MLP 推理与 NPZ 读写 |
+| [训练环境](carroute/simulated/square.py) · [训练](carroute/train/square.py) | 车辆代理模型、专家示范、BC 和 PPO |
+| [CARLA 评估](carroute/eval/square.py) | 配对复测、跟车视角、轨迹与成功率 |
 
-3. **必须用窗口模式**（机器有显示器）。离屏 `-RenderOffScreen` 与 `-nullrhi` 在本 Shipping 构建
-   首启 shader 编译阶段卡死或崩（ntdll.dll）。启动命令：
-   ```powershell
-   .\carla_0.9.15\WindowsNoEditor\CarlaUE4-Win64-Shipping.exe `
-     -carla-rpc-port=2000 -quality-level=Low -windowed -ResX=800 -ResY=600 -dx11 -nosound
-   ```
-   引擎进程是 `CarlaUE4-Win64-Shipping.exe`（`CarlaUE4.exe` 只是 193KB 启动器）。
+运行全部单元测试和离线冒烟测试
 
-4. **0.9.15 cp39 客户端 API 局限**（已按此适配 `server.py`，默认纯异步模式）：
-   `get_world()` 世界就绪前抛空 `RuntimeError`；`get_map()`/`apply_settings()` 恒抛空 `RuntimeError`
-   且 `apply_settings` 会触发世界重载（actors 归零 ~20s）——所以**绝不调用 apply_settings**。
+~~~powershell
+& $py -m tests.run_all
+~~~
 
-5. **坐标系实测结论**（已写入 `carroute/simulated/carla_backend.py`）：`CARLA_Y_SIGN=-1.0`、
-   `CARLA_YAW_SIGN=-1.0`，且 `carla_env.py` 里 steering 取反（planner +steer=左转，CARLA +steer=右转）。
-
-6. **场景 spawn 点**（`carroute/common/config.py` 的 `carla.spawn_origin`，默认 `{x:500,y:179,yaw:90}`）：Town04 原点 (0,0) 是建筑，
-   已用 `scripts/find_4way.py` 实测找到四向路口 **CARLA (500,-190)**，场景原点放路口以南 11m
-   （规划坐标 `(500,179)`、`yaw=90` 朝北驶入），左右转各 18m 开放。左转需四向路口——
-   单侧支路的 T 字口只能右转。
-
-7. **走廊半宽**：`corridor_half_width` 已从 1.75 加宽到 **2.5**（CARLA 实车模型3 转弯时前角
-   外摆 ~1.4m，1.75 会碰外侧锥桶）。
-
-CARLA 环境 `carroute/simulated/carla_env.py` 与离线 `carroute/simulated/kinematic_env.py` 实现**同一 gymnasium 接口**，
-离线验证通过的训练代码可直接切换 CARLA 后端（仅物理引擎不同）。CARLA 专用脚本：
-`scripts/collect_carla.py`（采集示范）、`scripts/eval_carla.py`（评估 BC/RL 策略）。
-
----
-
-## 6. 坐标系约定
-
-- **规划器**：右手系，`x` 东、`y` 北、`z` 上；`yaw` 弧度、逆时针、0 = 东(+x)；
-  ego 系 `x` 前、`y` 左（ISO 8855）。
-- **CARLA**：Unreal 左手系；换算集中在 `carroute/simulated/carla_backend.py`，
-  装好 CARLA 跑冒烟后按实测校准 `CARLA_Y_SIGN`/`CARLA_YAW_SIGN`。
-
-## 7. sim2real 提示
-
-- 训练时已叠加锥桶检测噪声（σ、漏检、量程、FOV），仿真学到的策略对实车点云更鲁棒。
-- 动作量纲（steer 归一化、throttle/brake 归一化）、`max_steer_angle`、`wheelbase` 等
-  车辆几何现由 `configs/*.yaml` 的 `vehicle.type` 选择（`simulated/vehicle.py` 注册表，
-  也可在 `env` 段显式覆盖），实车落地时按车况标定即可。
-- 实车部署时，把感知模块输出的锥桶坐标 + 自车状态按同样归一化喂给训练好的
-  `ActionNet`（或 RL 策略），即可直接输出控制指令。
-
-## 8. 已验证结果
-
-**离线环境**（纯 numpy 运动学模型，非 CARLA）：
-
-| 项目 | 结果 |
-| --- | --- |
-| 单元测试 | 60/60 通过（含 model/train/eval/simulated/data 五模块新测试） |
-| 专家控制器（纯跟踪+PI，左/右转） | 各 10/10 完成 |
-| BC（40 集示范 + 50 epochs） | 评估 50/50 成功，平均回报 60.6 |
-
-**CARLA 0.9.15 端到端**（Town04 四向路口，左/右直角转弯）：
-
-| 项目 | 结果 |
-| --- | --- |
-| 专家控制器（纯跟踪+PI） | 左/右转均成功（终态 yaw≈∓90°） |
-| 专家示范采集 | 40/40 完成，1862 transitions |
-| BC（40 集示范 + 100 epochs） | CARLA 评估 **20/20 成功**（左/右转各半） |
-| RL（PPO，BC 全网络热启动，5 万步演示预算） | 离线 92/100；CARLA 右转 8/8、左转待加预算 |
-| **RL（PPO，BC 全网络热启动，20 万步 GPU）** | 离线 **100/100**（左 50/50、右 50/50），平均回报 56.9/56.8 |
-
-**离线成功率对比**（每方向 50 集，`artifacts/eval_report.json` + `artifacts/fig_success.png`）：
-
-| 策略 | 左转 | 右转 | 总体 | 平均最大侧偏 |
-| --- | --- | --- | --- | --- |
-| BC（仅 CARLA 域示范，开环） | 0% | 0% | **0%** | 1.44 m |
-| RL 5 万步（CPU） | 70% | 100% | **85%** | 0.19 m |
-| RL 20 万步（GPU） | 100% | 100% | **100%** | 0.09 m |
-
-> 完整数据（训练曲线、成功率、轨迹图、推理耗时、复现命令）见 **[RESULTS.md](RESULTS.md)**。
-> 效果图：`artifacts/fig_training.png`（训练曲线）、`artifacts/fig_success.png`（成功率对比）、
-> `artifacts/fig_traj.png`（左右转轨迹，按车速着色）。
-> 推理开销：策略 1.33M 参数、模型 16.5MB、CPU 单帧 2.16ms / GPU 7.86ms（batch=1）。
-
-> RL 说明（BC→RL 热启动的关键）：`carroute/train/rl.py` 的 `warmstart` 把 BC 的**特征提取器 +
-> 动作头 + 价值函数**一起复制进 PPO（`net_arch` 与 `ActionNet.head` 对齐，末层 Tanh 由 SB3 的
-> TanhBijector 承担），并把 `log_std` 收紧到 std≈0.5、价值函数置常数≈成功回报，避免随机价值
-> 函数产生野 advantage 把热启动策略拉崩（早期 std=0.2 会 KL 爆炸至 100+，std=0.5 + 价值初始化后
-> KL≈0.02、explained_variance≈0.95）。
-> 演示预算 5 万步（CPU）已跑通：右转 100%、左转偏弱；**完整训练用 `total_timesteps=200000`**
-> （`configs/rl.yaml`）在 CPU 约 1.5–2 小时、或装 GPU 后显著提速。CARLA 内直接 RL 可用
-> `carla_env.CarRouteEnv` + SB3 VecEnv（接口相同，但 CARLA 异步每步 ~0.1s，建议离线 RL 热启动后
-> 再 CARLA 微调）。
-
-## 9. GPU 加速（已在本机跑通）
-
-本机 RTX 2060 6GB 已装好 CUDA 版 torch，20 万步 GPU 训练约 85 分钟（CPU 单进程仅 ~20 步/s）。
-关键坑：**PyPI 上的 Windows torch 轮子是 CPU-only**，CUDA 轮子要从 aliyun 镜像的 PyTorch 官方仓库取：
-
-```powershell
-# 1) 下载 CUDA 轮子（2.23GB，aliyun 镜像 pytorch-wheels）
-curl.exe -L -C - -o .tmp_torch\torch-2.0.1+cu117-cp39-cp39-win_amd64.whl `
-  "http://mirrors.aliyun.com/pytorch-wheels/cu117/torch-2.0.1%2Bcu117-cp39-cp39-win_amd64.whl"
-# 2) 安装（--ignore-installed 避免动系统 D:\Python39 的 torch；pip 装完可能空转，可手动结束）
-.venv\Scripts\python.exe -m pip install --ignore-installed --no-deps .tmp_torch\torch-2.0.1+cu117-cp39-cp39-win_amd64.whl
-# 3) 补 torch 2.0.1 的 import 依赖（系统没有 sympy 等，从 aliyun 下轮子后 --no-index 安装）
-.venv\Scripts\python.exe -m pip install --no-index --no-deps --find-links .tmp_deps `
-  sympy mpmath filelock networkx jinja2 MarkupSafe
-# 验证
-.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.cuda.is_available())"
-# 4) GPU 训练（8 并行环境）
-.venv\Scripts\python.exe -m carroute.train.rl --config configs/rl.yaml `
-  --bc artifacts/bc_carla.pt --checkpoint artifacts/rl_carla_gpu
-```
+旧版 BEV、GRU、Hybrid A*、DAgger 和数据处理代码仍保留。[旧版使用笔记](docs/legacy.md)、[V2 排查过程](CLOSED_LOOP.md)和[早期结果](RESULTS.md)记录了此前的场景与实验。旧圆弧成绩不计入严格直角验收，旧权重未随仓库分发。

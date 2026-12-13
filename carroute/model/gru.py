@@ -55,4 +55,5 @@ class GruPolicy(BasePolicy):
             bev_out=m.get("bev_out", 64),
             gru_hidden=m.get("gru_hidden", 128),
             num_layers=m.get("gru_layers", 1),
+            action_dim=m.get("action_dim", 2),
         )

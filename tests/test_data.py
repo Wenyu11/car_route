@@ -119,14 +119,20 @@ def test_collect_demo_kinematic():
         env.close()
 
 
-def test_ingest_real_roundtrip():
+def test_ingest_real_steering_only():
     rows = [
-        {"cones_ego": [[3.0, -0.5], [8.0, 0.5]],
-         "state": [0.6, 0.1, 0.3], "action": [0.2, 0.4], "episode_id": 0},
-        {"cones_ego": [[3.2, -0.6], [8.5, 0.6]],
-         "state": [0.7, 0.15, 0.35], "action": [0.25, 0.45], "episode_id": 0},
+        {"cones": [[3.0, -0.5, 0.0], [8.0, 0.5, 0.1]], "steer": 0.3, "episode_id": 0},
+        {"cones": [[3.2, -0.6, 0.0], [8.5, 0.6, 0.1]], "steer": 0.6, "episode_id": 0},
+        {"cones": [[3.0, -0.5, 0.0]], "steer": -0.6, "episode_id": 1},
     ]
-    ds = ingest_real(rows)
-    assert ds.n == 2
-    assert ds.arrays["bev"].shape == (2, 1, 96, 96)
+    ds = ingest_real(rows, steer_scale=0.6, v_idle=1.5, v_max=5.0)
+    assert ds.n == 3
+    assert ds.arrays["bev"].shape == (3, 1, 96, 96)
+    assert ds.arrays["bev"].sum() > 0
+    assert ds.arrays["state"].shape == (3, 2)
+    assert ds.arrays["action"].shape == (3, 1)
     assert ds.meta["source"] == "real"
+    assert ds.meta["action_dim"] == 1
+    np.testing.assert_allclose(ds.arrays["action"][:, 0], [0.5, 1.0, -1.0], atol=1e-6)
+    np.testing.assert_allclose(ds.arrays["state"][:, 0], [0.3, 0.3, 0.3], atol=1e-6)
+    np.testing.assert_allclose(ds.arrays["state"][:, 1], [0.0, 0.5, 0.0], atol=1e-6)

@@ -2,6 +2,7 @@
 import argparse
 
 import torch
+import torch.nn as nn
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
@@ -14,13 +15,18 @@ from carroute.train.base import Trainer
 from carroute.train.callbacks import TrainLogCallback
 
 
-def warmstart(model, bc_path):
+def warmstart(model, bc_path, log_std=-0.7, value_init=50.0):
     """把 BC 的整个策略网络（特征提取器 + 动作头）复制到 PPO，实现 LbC 式热启动。
 
-    BC 的 ActionNet.head = Linear(160,128) ReLU Linear(128,128) ReLU Linear(128,2) Tanh；
-    PPO 的 policy_net(pi=[128,128]) + action_net + TanhBijector 与之逐层对应，
-    故把 head 前三层分别拷到 policy_net[0]/policy_net[2]/action_net（末层 Tanh 由 SB3 的
-    TanhBijector 承担，与 BC 内部 Tanh 等价）。
+    BC 的 ActionNet.head = Linear(160,128) ReLU Linear(128,128) ReLU Linear(128,2)；
+    PPO 的 policy_net(pi=[128,128], activation_fn=ReLU) + action_net 与之逐层对应。
+    SB3 默认 MlpExtractor 激活是 Tanh，必须显式传 activation_fn=nn.ReLU 才能与 BC 的
+    ReLU 对齐——否则拷贝的权重在 Tanh 下饱和，确定性输出与 BC 严重不一致，闭环直接崩成
+    全碰撞。当前 BC 为线性输出，环境和 SB3 predict 均裁剪到 [-1,1]。
+
+    log_std/value_init 可配置：探索噪声过大（std≈0.5）会让示范策略漂移、回报塌成强负，
+    价值函数初始化过高会放大首轮 advantage 把策略拉崩；从高成功率的 BC 示范热启动时
+    应减小探索（log_std≈-1.5）并把价值初值设中性（value_init=0）。
     """
     obs_space = model.observation_space
     h, w = obs_space["bev"].shape[1], obs_space["bev"].shape[2]
@@ -34,12 +40,13 @@ def warmstart(model, bc_path):
     pn[2].load_state_dict(net.head[2].state_dict())   # Linear(128,128)
     model.policy.action_net.load_state_dict(net.head[4].state_dict())  # Linear(128,2)
     with torch.no_grad():
-        model.policy.log_std.data.fill_(-0.7)  # std≈0.5，温和探索，避免 KL 爆炸
-        # 价值函数热启动：置为常数≈成功回报(50)，避免随机 V 产生野 advantage 把策略拉崩
+        model.policy.log_std.data.fill_(log_std)  # 探索噪声；过大→示范漂移、回报强负
+        # 价值函数热启动：默认置为常数≈成功回报；从强 BC 示范热启动时用 value_init=0 更稳
         vn = model.policy.value_net
         vn.weight.zero_()
-        vn.bias.fill_(50.0)
-    print(f"warm-started full policy (features + action head + value) from {bc_path}")
+        vn.bias.fill_(value_init)
+    print(f"warm-started full policy (features + action head + value) from {bc_path} "
+          f"(log_std={log_std}, value_init={value_init})")
 
 
 def make_env(config, seed):
@@ -73,6 +80,7 @@ class RLTrainer(Trainer):
             features_extractor_class=CarRouteFeaturesExtractor,
             features_extractor_kwargs=dict(bev_out=128, state_out=32),
             net_arch=dict(pi=[128, 128], vf=[128, 128]),  # 与 ActionNet.head 对齐，便于完整热启动
+            activation_fn=nn.ReLU,  # 关键：与 ActionNet.head 的 ReLU 对齐，否则热启动权重在默认 Tanh 下饱和
         )
         model = PPO(
             "MultiInputPolicy",
@@ -84,12 +92,19 @@ class RLTrainer(Trainer):
             gamma=rl.get("gamma", 0.99),
             gae_lambda=rl.get("gae_lambda", 0.95),
             ent_coef=rl.get("ent_coef", 0.0),
+            target_kl=rl.get("target_kl"),
+            n_epochs=rl.get("n_epochs", 10),
             policy_kwargs=policy_kwargs,
             seed=seed,
             device=rl.get("device", "auto"),
         )
         if bc_path:
-            warmstart(model, bc_path)
+            warmstart(
+                model,
+                bc_path,
+                log_std=rl.get("warm_log_std", -0.7),
+                value_init=rl.get("warm_value_init", 50.0),
+            )
         log_path = rl.get("log_path", "artifacts/rl_train_log.csv")
         model.learn(
             total_timesteps=rl.get("total_timesteps", 200000),

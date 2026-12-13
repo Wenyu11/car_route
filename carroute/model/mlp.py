@@ -43,4 +43,5 @@ class MLPPolicy(BasePolicy):
             state_dim=m.get("state_dim", 3),
             downsample=m.get("mlp_downsample", 24),
             hidden=m.get("mlp_hidden", 256),
+            action_dim=m.get("action_dim", 2),
         )

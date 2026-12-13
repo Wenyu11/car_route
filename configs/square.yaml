@@ -1,0 +1,16 @@
+scenario:
+  strict_corner: true
+  turn_direction: random
+  entry_len: 6.0
+  exit_len: 4.0
+carla:
+  planar_speed: true
+  spawn_origin: {x: 202.0, y: 237.0, yaw: 90.0}
+expert:
+  target_speed: 3.0
+square:
+  seed: 31415
+  demos: 192
+  epochs: 55
+  ppo_steps: 32768
+  period: 0.05

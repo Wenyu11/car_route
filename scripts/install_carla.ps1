@@ -3,8 +3,7 @@
 param([Parameter(Mandatory=$true)][string]$Wheel)
 
 $ErrorActionPreference = 'Stop'
-$vpy = "C:\Users\Administrator\Downloads\CarRoute\.venv\Scripts\python.exe"
-
+$vpy = Join-Path (Split-Path $PSScriptRoot -Parent) '.venv\Scripts\python.exe'
 if ($Wheel -match '^https?://') {
     Write-Output "安装远程 wheel: $Wheel"
     & $vpy -m pip install $Wheel
@@ -16,4 +15,4 @@ if ($Wheel -match '^https?://') {
 }
 
 Write-Output "=== 验证 ==="
-& $vpy -c "import carla; print('carla', carla.__version__)"
+& $vpy -c "import carla; print(carla.__file__)"

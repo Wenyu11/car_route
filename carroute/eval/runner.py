@@ -7,16 +7,7 @@ from stable_baselines3 import PPO
 
 from carroute.common.config import load_config
 from carroute.model.registry import build_model
-
-
-def build_eval_env(config, backend, seed=None):
-    if backend == "carla":
-        from carroute.simulated.carla_env import CarRouteEnv
-
-        return CarRouteEnv(config, seed=seed)
-    from carroute.simulated.kinematic_env import KinematicEnv
-
-    return KinematicEnv(config, seed=seed)
+from carroute.simulated.registry import build_env as build_eval_env
 
 
 def load_policy(config, bc_path, rl_path):
@@ -31,11 +22,22 @@ def load_policy(config, bc_path, rl_path):
 
 
 def act(policy, kind, obs):
-    """给定观测返回动作 (2,)。"""
+    """给定观测返回动作 (action_dim,)。"""
     if kind == "rl":
         a, _ = policy.predict(obs, deterministic=True)
         return a
     return policy.predict(obs)[0]
+
+
+def symmetric_action(policy, kind, obs):
+    """Average the original prediction and its reflected counterpart."""
+    state = obs["state"].copy()
+    state[..., 1] *= -1
+    reflected = {"bev": obs["bev"][..., ::-1].copy(), "state": state}
+    original = np.clip(act(policy, kind, obs), -1, 1)
+    mirror = np.clip(act(policy, kind, reflected), -1, 1)
+    mirror[0] *= -1
+    return (original + mirror) * 0.5
 
 
 def _record_state(env, backend, info):
@@ -52,7 +54,14 @@ def run_episode(config, policy, kind, direction, seed, backend="kinematic", reco
     if direction is not None:
         cfg["scenario"]["turn_direction"] = direction
     env = build_eval_env(cfg, backend, seed=seed)
-    obs, _ = env.reset(seed=seed) if backend == "carla" else env.reset()
+    try:
+        return _rollout(env, policy, kind, seed, backend, record)
+    finally:
+        env.close()
+
+
+def _rollout(env, policy, kind, seed, backend, record):
+    obs, _ = env.reset(seed=seed)
     done = False
     total_r = 0.0
     max_lat = 0.0
@@ -68,7 +77,7 @@ def run_episode(config, policy, kind, direction, seed, backend="kinematic", reco
             traj.append([x, y])
             yaws.append(yaw)
             speeds.append(v)
-            actions.append([float(a[0]), float(a[1])])
+            actions.append([float(x) for x in np.asarray(a).reshape(-1)])
     out = {
         "success": bool(info.get("success", False)),
         "reason": info.get("reason", "unknown"),
@@ -85,8 +94,6 @@ def run_episode(config, policy, kind, direction, seed, backend="kinematic", reco
         out["cones"] = [[float(x), float(y)] for x, y in env.cones]
         out["path"] = [[float(x), float(y)] for x, y in env.path]
         out["goal"] = float(env.goal)
-    if backend == "carla":
-        env.close()
     return out
 
 
@@ -107,19 +114,25 @@ def run_cli(argv, default_backend="kinematic"):
     p = argparse.ArgumentParser(description="评估 BC/RL 策略（kinematic/carla）")
     p.add_argument("--config", default="configs/eval.yaml")
     p.add_argument("--backend", default=default_backend, choices=["kinematic", "carla"])
-    p.add_argument("--use-rl", type=bool, default=None)
+    p.add_argument("--use-rl", type=str.lower, choices=["true", "false", "1", "0"], default=None)
     p.add_argument("--bc", default=None)
     p.add_argument("--rl", default=None)
     p.add_argument("--episodes", type=int, default=None)
+    p.add_argument("--direction", choices=["left", "right", "random"])
+    p.add_argument("--seed", type=int, default=2000)
     args = p.parse_args(argv)
     config = load_config(args.config)
     ev = config["eval"]
     episodes = args.episodes or ev.get("episodes", 50)
-    use_rl = args.use_rl if args.use_rl is not None else ev.get("use_rl", True)
+    use_rl = None if args.use_rl is None else args.use_rl in ("true", "1")
+    if use_rl is None:
+        use_rl = bool(args.rl) or (not args.bc and ev.get("use_rl", True))
     bc = args.bc or ev.get("bc_path")
     rl = args.rl or ev.get("rl_path")
     policy, kind = load_policy(config, bc, rl if use_rl else None)
-    succ, reasons, avg_r = evaluate(config, policy, kind, episodes, backend=args.backend)
+    succ, reasons, avg_r = evaluate(
+        config, policy, kind, episodes, seed=args.seed, direction=args.direction, backend=args.backend
+    )
     print(f"[{kind}/{args.backend}] success rate: {succ}/{episodes} "
           f"({100.0 * succ / episodes:.1f}%)")
     print(f"avg episode reward: {avg_r:.2f}")

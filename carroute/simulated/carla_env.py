@@ -14,10 +14,12 @@ import carla
 from carroute.simulated.carla_backend import carla_to_world, carla_yaw_to_world_rad
 from carroute.simulated.reward import check_termination, compute_reward
 from carroute.simulated.scenario import build_scenario
+from carroute.simulated.scenarios import episode_layout
 from carroute.simulated.sensor import build_observation
 from carroute.simulated.controller import PISpeedController, PurePursuitController
 from carroute.simulated.vehicle import vehicle_from_config
 from carroute.common.geometry import heading_error, normalize_angle, project_to_path, to_ego_frame
+from carroute.planning.hybrid_astar import HybridAStarPlanner
 
 
 class CarRouteEnv(gym.Env):
@@ -51,6 +53,9 @@ class CarRouteEnv(gym.Env):
             target_speed=exp.get("target_speed", self.v_target),
             kp=exp.get("kp", 1.0), ki=exp.get("ki", 0.1), dt=self.dt, max_u=1.0,
         )
+        self.planner_name = exp.get("planner", "pure_pursuit")
+        self.hastar = None
+        self._clearance = exp.get("clearance", self.collision_dist + 0.6)
 
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
         self.observation_space = spaces.Dict({
@@ -70,8 +75,8 @@ class CarRouteEnv(gym.Env):
         self._world = None
         self.render_mode = None
 
-    def _setup(self, direction):
-        sc = dict(self._sc)
+    def _setup(self, direction, scenario=None):
+        sc = dict(self._sc if scenario is None else scenario)
         sc["turn_direction"] = direction
         self._current_direction = direction
         self.scenario = build_scenario(sc)
@@ -79,6 +84,14 @@ class CarRouteEnv(gym.Env):
         self.path_yaw = self.scenario["tangent_yaw"]
         self.cones = self.scenario["cones"]
         self.goal = self.scenario["goal_arclength"]
+        self.expert_path = self.path
+        if self.planner_name == "hybrid_astar":
+            self.hastar = HybridAStarPlanner(
+                wheelbase=self.wheelbase,
+                max_steer_angle=self.max_steer_angle,
+                clearance=self._clearance,
+                turn_radius=sc.get("turn_radius", 5.0),
+            )
 
     def _scenario_to_planner(self, points):
         """场景系点 (N,2) → 规划系（绕 origin 旋转 origin_yaw，不平移）。"""
@@ -102,16 +115,11 @@ class CarRouteEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             self.rng = np.random.default_rng(seed)
-        if self._random_direction:
-            self._setup(self.rng.choice(["left", "right"]))
-        else:
-            self._setup(self._base_direction)
-
+        scenario, noise = episode_layout(self.cfg, self.rng, options)
+        self._setup(scenario["turn_direction"], scenario)
         self._ensure_world()
         self._world.clear_actors()  # 清理上一集残留（保留 world 连接，复用）
 
-        env = self.cfg.get("env", {})
-        noise = env.get("entry_noise", 0.0)
         # 车辆初始位姿在「场景系」原点附近，绕 origin 旋转到规划系，再映射到 CARLA。
         sx = self.rng.uniform(-noise, noise)
         sy = self.rng.uniform(-noise, noise)
@@ -131,6 +139,11 @@ class CarRouteEnv(gym.Env):
         self._prev_s = 0.0
         self._step = 0
         self.pi = PISpeedController(**self._pi_kw)
+        if self.hastar is not None:
+            goal = (self.path[-1][0], self.path[-1][1], self.path_yaw[-1])
+            plan = self.hastar.plan((sx, sy, syaw), goal, self.cones)
+            if plan is not None:
+                self.expert_path = np.ascontiguousarray(plan[:, :2])
         self._world.tick()
         return self._obs(), {}
 
@@ -148,6 +161,9 @@ class CarRouteEnv(gym.Env):
 
     def _speed(self):
         v = self._world.vehicle.get_velocity()
+        self._vertical_speed = float(v.z)
+        if self.cfg.get("carla", {}).get("planar_speed", False):
+            return float(np.hypot(v.x, v.y))
         return float(np.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2))
 
     def _cone_ego(self, x, y, yaw):
@@ -162,7 +178,7 @@ class CarRouteEnv(gym.Env):
 
     def expert_action(self):
         x, y, yaw = self._ego_pose()
-        steer = self.pp.steer(self.path, np.array([x, y]), yaw)
+        steer = self.pp.steer(self.expert_path, np.array([x, y]), yaw)
         throttle = self.pi.control(self._speed())
         return np.array([steer, throttle], dtype=np.float32)
 
@@ -203,7 +219,7 @@ class CarRouteEnv(gym.Env):
 
         info = {
             "success": success, "reason": reason, "s": s, "lateral": lateral,
-            "speed": v, "reward_components": comps, "collided": collided,
+            "speed": v, "vertical_speed": self._vertical_speed, "reward_components": comps, "collided": collided,
         }
         return self._obs(), float(r), bool(done), False, info
 

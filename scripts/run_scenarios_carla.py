@@ -6,7 +6,7 @@
 用法：
   # CARLA：用训练好的 RL 策略随机跑 10 个场景，记录轨迹并出图
   python -m scripts.run_scenarios_carla --n 10 --seed 20241206 \
-      --rl artifacts/rl_carla_gpu.zip --plot
+      --policy rl --rl artifacts/rl_carla_gpu.zip --plot
   # 用专家纯跟踪控制器（参考解）
   python -m scripts.run_scenarios_carla --n 10 --policy expert --plot
   # 不启 CARLA，先在离线运动学后端验证脚本（同一套接口）
@@ -24,51 +24,24 @@ import json
 import os
 
 import numpy as np
-import torch
+from carroute.eval.runner import act, symmetric_action, load_policy as load_checkpoint
+from carroute.simulated.registry import build_env
 
 from carroute.common.config import load_config
 from carroute.simulated.scenarios import LAYOUT_RANGES, sample_layout
 
 ART = "artifacts"
 
-SCENARIO_KEYS = ("turn_radius", "corridor_half_width", "cone_spacing")
 
-
-def build_env(config, backend, seed):
-    if backend == "carla":
-        from carroute.simulated.carla_env import CarRouteEnv as EnvCls
-    else:
-        from carroute.simulated.kinematic_env import KinematicEnv as EnvCls
-    return EnvCls(config, seed=seed)
-
-
-def load_policy(args):
+def load_policy(args, config=None):
     if args.policy == "expert":
         return None, "expert"
-    if args.policy == "rl":
-        from stable_baselines3 import PPO
-
-        path = args.rl or "artifacts/rl_carla_gpu.zip"
-        return PPO.load(path, device="cpu"), "rl"
-    from carroute.model.bev_cnn import ActionNet
-
-    path = args.bc or "artifacts/bc_carla.pt"
-    net = ActionNet(96, 96, state_dim=3)
-    net.load_state_dict(torch.load(path, map_location="cpu"))
-    net.eval()
-    return net, "bc"
+    rl = (args.rl or "artifacts/rl_carla_gpu.zip") if args.policy == "rl" else None
+    return load_checkpoint(config or {}, args.bc or "artifacts/bc_carla.pt", rl)
 
 
 def pick_action(policy, kind, obs):
-    if kind == "expert":
-        raise RuntimeError("expert 动作由 env.expert_action() 提供")
-    if kind == "rl":
-        a, _ = policy.predict(obs, deterministic=True)
-        return np.asarray(a, dtype=np.float32)
-    bev = torch.from_numpy(np.asarray(obs["bev"])[None]).float()
-    state = torch.from_numpy(np.asarray(obs["state"])[None]).float()
-    with torch.no_grad():
-        return policy({"bev": bev, "state": state}).numpy()[0]
+    return act(policy, kind, obs)
 
 
 def ego_pose(env):
@@ -97,39 +70,29 @@ def follow_spectator(env):
         pass
 
 
-def apply_layout(env, layout):
-    """把随机化参数写进 env（scenario 段 + entry_noise）。"""
-    sc = dict(env._sc)
-    for k in SCENARIO_KEYS:
-        if k in layout:
-            sc[k] = layout[k]
-    env._sc = sc
-    cfg = dict(env.cfg)
-    env_cfg = dict(cfg.get("env", {}))
-    env_cfg["entry_noise"] = layout.get("entry_noise", env_cfg.get("entry_noise", 0.0))
-    cfg["env"] = env_cfg
-    env.cfg = cfg
-
-
 def run_episode(env, policy, kind, ep_seed, layout, spectator):
-    apply_layout(env, layout)
-    obs, _ = env.reset(seed=ep_seed)
+    obs, _ = env.reset(seed=ep_seed, options={"layout": layout})
     direction = getattr(env, "_current_direction", None)
     traj, yaws, speeds, actions = [], [], [], []
+    vertical_speeds = []
     max_lateral, total_r = 0.0, 0.0
     done = False
     while not done:
         if kind == "expert":
             a = env.expert_action()
         else:
-            a = pick_action(policy, kind, obs)
+            predict = symmetric_action if env.cfg.get("eval", {}).get("mirror") else pick_action
+            a = predict(policy, kind, obs)
+            if env.cfg.get("carla", {}).get("pi_speed", False):
+                a = np.array([a[0], env.pi.control(env._speed())], dtype=np.float32)
         obs, r, term, trunc, info = env.step(a)
         total_r += float(r)
         x, y, yaw = ego_pose(env)
         traj.append([float(x), float(y)])
         yaws.append(float(yaw))
         speeds.append(float(info.get("speed", 0.0)))
-        actions.append([float(a[0]), float(a[1])])
+        vertical_speeds.append(info.get("vertical_speed"))
+        actions.append(np.asarray(a).reshape(-1).tolist())
         max_lateral = max(max_lateral, abs(float(info.get("lateral", 0.0))))
         if spectator:
             follow_spectator(env)
@@ -149,6 +112,7 @@ def run_episode(env, policy, kind, ep_seed, layout, spectator):
             "traj": traj,
             "yaw": yaws,
             "speed": speeds,
+            "vertical_speed": vertical_speeds,
             "actions": actions,
             "cones": np.asarray(env.cones).round(3).tolist(),
             "path": np.asarray(env.path).round(3).tolist(),
@@ -243,26 +207,39 @@ def main():
                    help="CARLA 下镜头跟随自车（默认开）")
     p.add_argument("--no-spectator", dest="spectator", action="store_false")
     p.add_argument("--plot", action="store_true", help="生成场景网格效果图")
+    p.add_argument("--planar-speed", action="store_true", help="Use horizontal speed in CARLA")
+    p.add_argument("--pi-speed", action="store_true", help="CARLA: policy steering + PI speed")
+    p.add_argument("--mirror", action="store_true", help="Average original and mirrored policy actions")
     args = p.parse_args()
 
     config = load_config(args.config)
     config.setdefault("scenario", {})["turn_direction"] = "random"
 
+    if args.planar_speed:
+        config["carla"]["planar_speed"] = True
     if args.replay:
         with open(args.replay, encoding="utf-8") as f:
             data = json.load(f)
         records_in = data["episodes"]
-        policy, kind = load_policy(argparse.Namespace(
-            policy=data["meta"].get("policy", args.policy),
-            bc=args.bc or None, rl=args.rl or None,
-        ))
+        meta = data["meta"]
+        args.seed = meta.get("seed", args.seed)
+        args.policy = meta.get("policy", args.policy)
+        args.pi_speed = args.pi_speed or meta.get("pi_speed", False)
+        args.mirror = args.mirror or meta.get("mirror", False)
+        if meta.get("planar_speed"):
+            config["carla"]["planar_speed"] = True
+        if args.policy in ("bc", "rl") and not getattr(args, args.policy):
+            recorded = meta.get("checkpoint")
+            if recorded and recorded != {"bc": "artifacts/bc_carla.pt", "rl": "artifacts/rl_carla_gpu.zip"}[args.policy]:
+                p.error(f"Replay requires --{args.policy} {recorded} or another explicit checkpoint")
+        policy, kind = load_policy(args, config)
         n = len(records_in)
         backend = data["meta"].get("backend", args.backend)
         print(f"replay {n} 个场景（原 seed={data['meta'].get('seed')}，后端={backend}）")
         seeds = [r["seed"] for r in records_in]
         layouts = [r["layout"] for r in records_in]
     else:
-        policy, kind = load_policy(args)
+        policy, kind = load_policy(args, config)
         backend = args.backend
         n = args.n
         rng = np.random.default_rng(args.seed)
@@ -277,6 +254,14 @@ def main():
                                                    ("cone_spacing", 1.0))})
         print(f"随机 {n} 个场景，base seed={args.seed}，策略={kind}，后端={args.backend}")
 
+    if args.mirror:
+        if kind == "expert" or config["sensor"]["y_min"] != -config["sensor"]["y_max"]:
+            p.error("--mirror requires a policy and symmetric lateral BEV bounds")
+        config["eval"]["mirror"] = True
+    if args.pi_speed:
+        if backend != "carla" or kind == "expert":
+            p.error("--pi-speed requires a CARLA BC or RL policy")
+        config["carla"]["pi_speed"] = True
     env = build_env(config, backend, seed=seeds[0] if seeds else 0)
     records = []
     try:
@@ -305,6 +290,10 @@ def main():
             "n": len(records), "seed": args.seed, "policy": kind,
             "backend": backend, "config": args.config,
             "layout_ranges": LAYOUT_RANGES,
+            "pi_speed": args.pi_speed, "mirror": args.mirror,
+            "planar_speed": config["carla"].get("planar_speed", False),
+            "checkpoint": ((args.rl or "artifacts/rl_carla_gpu.zip") if kind == "rl"
+                           else (args.bc or "artifacts/bc_carla.pt") if kind == "bc" else None),
         },
         "episodes": records,
     }

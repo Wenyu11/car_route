@@ -1,0 +1,18 @@
+# Candidate for fine-tuning the linear-output BEV policy.
+scenario:
+  turn_direction: random
+  randomize_layout: true
+rl:
+  bc_init: artifacts/bc_ha_robust_notanh.pt
+  checkpoint: artifacts/rl_ha_guarded
+  log_path: artifacts/rl_ha_guarded_train_log.csv
+  n_envs: 8
+  vec_env: subproc
+  n_steps: 512
+  batch_size: 128
+  total_timesteps: 200000
+  warm_log_std: -1.5
+  warm_value_init: 0.0
+  lr: 0.00003
+  target_kl: 0.015
+  n_epochs: 4

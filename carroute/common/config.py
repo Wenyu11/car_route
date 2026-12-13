@@ -7,7 +7,8 @@ DEFAULTS = {
     "scenario": {
         "entry_len": 6.0,
         "exit_len": 4.0,
-        "turn_radius": 5.0,  # 必须 > wheelbase/tan(max_steer_angle)=2.5/tan(0.6)≈3.65，否则车辆物理上转不过去
+        "strict_corner": True,
+        "turn_radius": 5.0,  # Straight extension on each arm in strict mode.
         "turn_direction": "left",  # left / right / random
         "corridor_half_width": 2.5,  # CARLA 实车车身(4.7m)转弯时前角外摆 ~1.4m，1.75 会碰外侧锥桶，加宽到 2.5
         "cone_spacing": 1.0,
@@ -17,6 +18,7 @@ DEFAULTS = {
         "dt": 0.1,
         "v_max": 5.0,
         "v_target": 3.0,
+        "idle_speed": None,  # None=油门模式；float=怠速转向-only（固定车速，仅输出转向角）
         "max_steps": 300,
         "cone_radius": 0.3,
         "entry_noise": 0.05,  # 起始位姿扰动 (m / rad)
@@ -39,6 +41,7 @@ DEFAULTS = {
     "model": {
         "arch": "bev_cnn",  # bev_cnn / mlp / gru
         "state_dim": 3,
+        "action_dim": 2,  # 2=[steer,throttle]；1=[steer]（实车转向-only）
         "bev_out": 128,
         "state_out": 32,
         "hidden": 128,
@@ -108,10 +111,8 @@ DEFAULTS = {
     "carla": {
         # 场景坐标系原点映射到 CARLA 世界的位置（Town04 原点 (0,0) 是建筑，需偏移）。
         # 注意：spawn_origin 是「规划器坐标」（x 东、y 北），经 carla_backend 换算到 CARLA。
-        # Town04 四向路口（find_4way.py 实测）：CARLA 世界 (500,-190)，E/S/W/N 各约 18m 开放。
-        # 场景原点放在路口以南 entry_len+turn_radius=11m（CARLA y=-179 → 规划 y=+179），
-        # 车辆朝北（规划 yaw=90°）驶入，右转（向东 +x）或左转（向西 -x）均可行。
-        "spawn_origin": {"x": 500.0, "y": 179.0, "yaw": 90.0},
+        # Town04 junction 916, approach heading north.
+        "spawn_origin": {"x": 202.0, "y": 237.0, "yaw": 90.0},
         "host": "127.0.0.1",
         "port": 2000,
         "town": "Town04",

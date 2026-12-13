@@ -18,6 +18,8 @@ MODULES = [
     "test_eval",
     "test_simulated",
     "test_data",
+    "test_planning",
+    "test_square",
 ]
 
 

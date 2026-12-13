@@ -1,0 +1,8 @@
+{
+  "seed": 31415,
+  "samples": 23854,
+  "teacher_success": 73,
+  "validation_n": 64,
+  "bc_success": 33,
+  "ppo_success": 60
+}

@@ -10,6 +10,17 @@ from carroute.train.dagger import DAggerTrainer
 from carroute.train.registry import available_trainers, build_trainer
 
 
+def test_success_rate_counts_completed_episodes():
+    from carroute.train.callbacks import TrainLogCallback
+
+    cb = TrainLogCallback("unused")
+    cb.locals = dict(dones=[False, True, True], infos=[
+        {"success": False}, {"success": True}, {"success": False},
+    ])
+    assert cb._on_step()
+    assert (cb._succ, cb._eps) == (1, 2)
+
+
 def test_registry_has_three_trainers():
     assert set(available_trainers()) == {"bc", "rl", "dagger"}
 

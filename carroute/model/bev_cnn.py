@@ -51,16 +51,18 @@ class StateEncoder(nn.Module):
 
 
 class ActionNet(BasePolicy):
-    """BEV + 状态 → 连续动作均值 [steer, throttle]。
+    """BEV + 状态 → 连续动作均值，维数由 action_dim 决定。
 
     forward(obs) 接受 dict{'bev': (N,1,H,W), 'state': (N,state_dim)}。
+    action_dim=2 时输出 [steer, throttle]；action_dim=1 时仅输出 [steer]（实车转向-only）。
     """
 
     action_dim = 2
 
     def __init__(self, bev_h=96, bev_w=96, state_dim=3,
-                 bev_out=128, state_out=32, hidden=128):
+                 bev_out=128, state_out=32, hidden=128, action_dim=2):
         super().__init__()
+        self.action_dim = action_dim
         self.bev_encoder = BevEncoder(1, bev_h, bev_w, bev_out)
         self.state_encoder = StateEncoder(state_dim, state_out)
         self.head = nn.Sequential(
@@ -68,8 +70,7 @@ class ActionNet(BasePolicy):
             nn.ReLU(),
             nn.Linear(hidden, hidden),
             nn.ReLU(),
-            nn.Linear(hidden, 2),
-            nn.Tanh(),
+            nn.Linear(hidden, action_dim),
         )
 
     def forward(self, obs):
@@ -90,6 +91,7 @@ class ActionNet(BasePolicy):
             bev_out=m.get("bev_out", 128),
             state_out=m.get("state_out", 32),
             hidden=m.get("hidden", 128),
+            action_dim=m.get("action_dim", 2),
         )
 
 

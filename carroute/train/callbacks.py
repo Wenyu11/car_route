@@ -29,12 +29,11 @@ class TrainLogCallback(BaseCallback):
         )
 
     def _on_step(self):
-        infos = self.locals.get("infos")
-        if infos:
-            for info in infos:
-                if "success" in info:
-                    self._eps += 1
-                    self._succ += int(bool(info["success"]))
+        # 两个环境每步都返回 success，只有终止步才算一集。
+        for done, info in zip(self.locals["dones"], self.locals["infos"]):
+            if done and "success" in info:
+                self._eps += 1
+                self._succ += int(bool(info["success"]))
         return True
 
     def _on_rollout_end(self):
@@ -49,7 +48,9 @@ class TrainLogCallback(BaseCallback):
         sr = (self._succ / self._eps) if self._eps else float("nan")
         kl = float(n2v.get("train/approx_kl", float("nan")))
         ev = float(n2v.get("train/explained_variance", float("nan")))
-        std = float(n2v.get("train/std", float(self.model.policy.log_std.mean())))
+        std = n2v.get("train/std")
+        if std is None:
+            std = float(self.model.policy.log_std.detach().exp().mean())
         self._w.writerow([self.num_timesteps, rew, leng, sr, kl, std, ev])
         self._fh.flush()
         self._succ = 0

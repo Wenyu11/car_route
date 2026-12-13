@@ -1,17 +1,10 @@
-# 本机 pip 依赖（aliyun 源安装，见 scripts/run_offline.ps1）
-# venv 用 --system-site-packages 创建，复用系统已装的：
-#   torch 1.12.0+cpu、numpy 1.26.4、pandas 1.4.3、matplotlib 3.5.2
-#   （pandas/matplotlib 是 SB3 的传递依赖，仅用于 SB3 自带绘图/评估，本仓库不用；
-#    若在全新 venv 里让 pip 自动装最新版，解析会非常慢，故建议复用系统版本）
-numpy>=1.21
-# SB3 2.0.0 是最后一代 torch>=1.11 且用 gymnasium 的版本，适配本机 torch 1.12.0+cpu
-# （SB3 1.x 依赖 gym==0.21 是 sdist，新 setuptools 下无法构建；SB3 2.1+ 需 torch>=2.0）
+# Tested on CPython 3.9.9 (64 bit). For CARLA install its 0.9.15 wheel separately.
+numpy==1.26.4
+torch==2.0.1
 stable-baselines3==2.0.0
 gymnasium==0.28.1
-cloudpickle
-pyyaml
-opencv-python
-
-# CARLA 0.9.15 客户端（cp39 win_amd64 wheel），由用户提供本地包或可达源后安装：
-#   pip install carla-0.9.15-cp39-cp39-win_amd64.whl
-# carla==0.9.15
+cloudpickle==3.1.3
+PyYAML==6.0
+pandas==1.4.3
+matplotlib==3.5.2
+opencv-python==4.6.0.66

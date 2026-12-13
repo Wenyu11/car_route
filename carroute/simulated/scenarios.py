@@ -61,3 +61,19 @@ def apply_scenario_preset(config, name):
 def sample_layout(rng):
     """按 LAYOUT_RANGES 采样一份随机布局（不含方向，方向在 env 里随机）。"""
     return {k: float(rng.uniform(*v)) for k, v in LAYOUT_RANGES.items()}
+
+
+def episode_layout(config, rng, options=None):
+    """Explicit replay layouts take precedence over training randomization."""
+    scenario = dict(config.get("scenario", {}))
+    direction = scenario.get("turn_direction", "left")
+    if direction == "random":
+        scenario["turn_direction"] = rng.choice(["left", "right"])
+    layout = (options or {}).get("layout")
+    if layout is None:
+        layout = sample_layout(rng) if scenario.get("randomize_layout") else {}
+    for key in ("turn_radius", "corridor_half_width", "cone_spacing"):
+        if key in layout:
+            scenario[key] = layout[key]
+    noise = layout.get("entry_noise", config.get("env", {}).get("entry_noise", 0.0))
+    return scenario, noise

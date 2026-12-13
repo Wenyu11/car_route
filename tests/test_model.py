@@ -46,3 +46,13 @@ def test_predict_returns_numpy():
     a = policy.predict(_obs(n=1))
     assert isinstance(a, np.ndarray)
     assert a.shape == (1, 2)
+
+
+def test_action_dim_one_forward():
+    cfg = _dummy_config()
+    cfg["model"]["action_dim"] = 1
+    cfg["model"]["state_dim"] = 2
+    obs = _obs(state_dim=2)
+    for arch in ("bev_cnn", "mlp", "gru"):
+        policy = build_model(arch, cfg)
+        assert policy(obs).shape == (2, 1)

@@ -130,10 +130,6 @@ class CarlaWorld:
     def tick(self):
         if self.synchronous:
             self.world.tick()
-            try:
-                self.world.wait_for_tick()
-            except Exception:
-                pass
         else:
             # 异步模式：等待下一帧推进物理；0.9.15 cp39 客户端 wait_for_tick
             # 偶发空 RuntimeError，失败时退回真实时间 sleep 一帧。

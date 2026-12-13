@@ -61,3 +61,17 @@ def test_evaluate_returns_tuple():
     assert isinstance(succ, int)
     assert isinstance(reasons, dict)
     assert isinstance(avg_r, float)
+
+
+def test_mirror_action_preserves_observation_and_cancels_bias():
+    from carroute.eval.runner import symmetric_action
+
+    class Biased:
+        def predict(self, obs):
+            steer = obs["state"][1] + obs["bev"][0, 0, 0] + 0.1
+            return np.array([[steer, 0.5]])
+
+    obs = {"bev": np.array([[[0.4, 0.0]]]), "state": np.array([0.3, 0.2, 0.1])}
+    assert np.allclose(symmetric_action(Biased(), "bc", obs), [0.4, 0.5])
+    assert np.allclose(obs["state"], [0.3, 0.2, 0.1])
+    assert np.allclose(obs["bev"], [[[0.4, 0.0]]])

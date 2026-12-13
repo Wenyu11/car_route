@@ -2,6 +2,7 @@
 model:
   arch: bev_cnn      # bev_cnn / mlp / gru
   state_dim: 3
+  action_dim: 2      # 2=[steer,throttle]；1=[steer]（实车转向-only）
   bev_out: 128
   state_out: 32
   hidden: 128

@@ -74,3 +74,33 @@ def test_history_wrapper_injects_history():
     obs, *_ = env.step(np.array([0.2, 0.5], dtype=np.float32))
     assert obs["history"].shape == (2, 3)
     env.close()
+
+
+def test_idle_env_steer_only():
+    cfg = load_config("configs/scenario.yaml")
+    cfg["scenario"]["turn_direction"] = "left"
+    cfg["env"]["idle_speed"] = 1.5
+    env = build_env(cfg, "kinematic", seed=0)
+    assert env.action_space.shape == (1,)
+    obs, _ = env.reset()
+    assert obs["state"].shape == (2,)
+    a = env.expert_action()
+    assert a.shape == (1,)
+    obs, _, term, trunc, info = env.step(np.array([0.2], dtype=np.float32))
+    assert obs["state"].shape == (2,)
+    assert abs(info["speed"] - 1.5) < 1e-6
+    env.close()
+
+
+def test_episode_layout_replay_and_seed():
+    cfg = load_config("configs/rl_ha_guarded.yaml")
+    env = build_env(cfg)
+    obs, _ = env.reset(seed=17)
+    path = env.path.copy()
+    env.reset(seed=17, options={"layout": {"turn_radius": 7.0, "entry_noise": 0}})
+    assert not np.array_equal(path, env.path)
+    assert (env._x, env._y, env._yaw) == (0, 0, 0)
+    again, _ = env.reset(seed=17)
+    assert np.array_equal(path, env.path)
+    assert np.array_equal(obs["bev"], again["bev"])
+    assert cfg["scenario"]["turn_radius"] == 5.0

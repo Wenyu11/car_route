@@ -19,7 +19,7 @@ import numpy as np
 
 from carroute.common.config import load_config
 from scripts.run_scenarios_carla import (
-    build_env, load_policy, sample_layout, apply_layout, pick_action, ego_pose,
+    build_env, load_policy, sample_layout, pick_action, ego_pose,
 )
 
 ART = "artifacts"
@@ -41,8 +41,7 @@ def wait_frame(world, timeout=5.0):
 
 
 def run_and_capture(env, policy, kind, ep_seed, layout, direction):
-    apply_layout(env, layout)
-    obs, _ = env.reset(seed=ep_seed)
+    obs, _ = env.reset(seed=ep_seed, options={"layout": layout})
     world = env._world
     world.attach_topdown_camera(height=CAM_HEIGHT, pitch=-90.0,
                                 fov=CAM_FOV, image_size=CAM_SIZE)
