@@ -1,0 +1,92 @@
+{
+  "selection": {
+    "fingerprint": "33b491bff07ab24971b2813ae9a97d62db4d9bc6357ae8841d24137750ffd0cf",
+    "train": [
+      "sim/1000",
+      "sim/1001",
+      "sim/1002",
+      "sim/1003",
+      "sim/1004",
+      "sim/1005",
+      "sim/1006",
+      "sim/1007",
+      "sim/1008",
+      "sim/1009",
+      "sim/1010",
+      "sim/1011",
+      "sim/1012",
+      "sim/1013",
+      "sim/1014",
+      "sim/1015",
+      "sim/1016",
+      "sim/1017",
+      "sim/1018",
+      "sim/1019",
+      "sim/1020",
+      "sim/1021",
+      "sim/1022",
+      "sim/1023",
+      "sim/1024",
+      "sim/1025",
+      "sim/1026",
+      "sim/1027",
+      "sim/1028",
+      "sim/1029",
+      "sim/1030",
+      "sim/1031",
+      "sim/1032",
+      "sim/1033",
+      "sim/1034",
+      "sim/1035",
+      "sim/1036",
+      "sim/1037",
+      "sim/1038",
+      "sim/1039",
+      "sim/1040",
+      "sim/1041",
+      "sim/1042",
+      "sim/1043",
+      "sim/1044",
+      "sim/1045",
+      "sim/1046",
+      "sim/1047"
+    ],
+    "validation": [
+      "sim/1048",
+      "sim/1049",
+      "sim/1050",
+      "sim/1051",
+      "sim/1052",
+      "sim/1053",
+      "sim/1054",
+      "sim/1055",
+      "sim/1056",
+      "sim/1057",
+      "sim/1058",
+      "sim/1059"
+    ]
+  },
+  "epochs": 7,
+  "metrics": {
+    "network": {
+      "ade_m": 0.0051255738362669945,
+      "fde_m": 0.007217830047011375
+    },
+    "straight": {
+      "ade_m": 0.137824147939682,
+      "fde_m": 0.13245892524719238
+    },
+    "train_windows": 4085,
+    "validation_windows": 1022,
+    "train_drives": 48,
+    "validation_drives": 12
+  },
+  "sensor": {
+    "bev_h": 96,
+    "bev_w": 96,
+    "x_min": -6,
+    "x_max": 16,
+    "y_min": -16,
+    "y_max": 16
+  }
+}

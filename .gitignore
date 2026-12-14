@@ -20,6 +20,7 @@ local_docs/
 *.local.yaml
 *.npz
 !checkpoints/dr/trajectory.npz
+!checkpoints/four-wheel/trajectory.npz
 
 # ---- 临时 / 草稿 ----
 .tmp*/

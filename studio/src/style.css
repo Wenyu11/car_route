@@ -208,7 +208,7 @@ header small {
 .legend span:first-child {
   color: #ba5913;
 }
-.legend span:last-child {
+.legend span:nth-child(3) {
   color: #7255ce;
 }
 .plot {

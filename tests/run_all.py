@@ -6,7 +6,7 @@ import importlib
 import sys
 import traceback
 
-MODULES = ["test_cone_stream", "test_trajectory", "test_placement", "test_pipeline"]
+MODULES = ["test_cone_stream", "test_trajectory", "test_placement", "test_pipeline", "test_four_wheel"]
 
 
 def main():

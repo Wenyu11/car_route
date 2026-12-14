@@ -37,7 +37,7 @@ def main(argv=None):
         if command == "evaluate":
             p.add_argument("--weights", type=Path, required=True)
             p.add_argument("--vehicle", type=Path, help="Local geometry YAML")
-            p.add_argument("--start", choices=["offset", "center", "align"], default="align")
+            p.add_argument("--start", choices=["offset", "center", "align"])
             p.add_argument("--seed", type=int, default=70000)
             p.add_argument("--pairs", type=int, default=2)
             p.add_argument("--offline", action="store_true")
@@ -79,13 +79,18 @@ def main(argv=None):
         parser.error("Invalid evaluation options")
     if args.out.exists():
         parser.error("Use a new report path")
+    four_wheel = "steering" in cfg["vehicle"]
+    args.start = args.start or ("center" if four_wheel else "align")
+    if four_wheel and args.start != "center":
+        parser.error("The four-wheel profile uses --start center")
     model = RearTrajectory(cfg["sensor"], TrajectorySpec()).restore(args.weights)
     session = nullcontext()
     if not args.offline:
         from carroute.simulated.server import Scene
         session = closing(Scene(cfg, args.host, args.port, args.town, args.watch))
     with session as scene:
-        report = dict(site=scene.info if scene else None, motion="rear_axle_kinematic", start=args.start,
+        motion = "four_wheel_kinematic" if four_wheel else "rear_axle_kinematic"
+        report = dict(site=scene.info if scene else None, motion=motion, start=args.start,
                       sha256=hashlib.sha256(args.weights.read_bytes()).hexdigest(),
                       vehicle=cfg["vehicle"], scenario=cfg["scenario"], episodes=[])
         print(report["site"], flush=True)
@@ -96,6 +101,9 @@ def main(argv=None):
                 print(seed, ep["direction"], ep["reason"], round(ep["min_gap_m"], 4), flush=True)
         report["total"] = len(report["episodes"])
         report["passed"] = sum(e["reason"] == "success" for e in report["episodes"])
+        report["passed_by_direction"] = {
+            side: sum(e["reason"] == "success" and e["direction"] == side for e in report["episodes"])
+            for side in ("left", "right")}
         print(f"{report['passed']}/{report['total']} passed")
         args.out.parent.mkdir(exist_ok=True, parents=True)
         with args.out.open("x", encoding="utf8") as f:

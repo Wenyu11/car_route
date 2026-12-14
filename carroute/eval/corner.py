@@ -45,7 +45,13 @@ def approach(samples, sc, car):
     return deque([k]*n + [-k]*n), side
 
 
-def run(cfg, net, seed, sign, scene=None, start="align"):
+def run(cfg, net, seed, sign, scene=None, start=None):
+    if "steering" in cfg["vehicle"]:
+        from carroute.eval.four_wheel import run_four_wheel
+        if start not in (None, "center"):
+            raise ValueError("The four-wheel scenario requires a centre start")
+        return run_four_wheel(cfg, net, seed, sign, scene)
+    start = start or "align"
     sc = cfg["scenario"]
     car = Vehicle(**cfg["vehicle"])
     spec = TrajectorySpec()

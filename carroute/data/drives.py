@@ -6,12 +6,15 @@ from pathlib import Path
 
 from carroute.data.trajectory import TrajectorySpec
 from carroute.scenarios.corner import synthetic
+from carroute.scenarios.four_wheel import demonstration
 
 
 def load_drives(cfg, files, count, first=1000):
     drives = {}
     for i in range(first, first+count):
-        drives[f"sim/{i}"] = list(synthetic(cfg["scenario"], i))
+        rows = (demonstration(cfg, i) if "steering" in cfg["vehicle"]
+                else synthetic(cfg["scenario"], i))
+        drives[f"sim/{i}"] = list(rows)
     for file in files:
         grouped = defaultdict(list)
         with Path(file).open(encoding="utf-8-sig") as src:

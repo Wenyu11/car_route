@@ -88,6 +88,20 @@ onUnmounted(() => {
   clearInterval(refresh)
 })
 const poses = computed(() => frames.value.map((f) => f.rear_pose_dr))
+const wheels = computed(() => {
+  const v = vehicle.value
+  if (!v || !row.value?.wheel_deg) return []
+  return [
+    ['FL', '左前', v.wheelbase, -v.front_track / 2],
+    ['FR', '右前', v.wheelbase, v.front_track / 2],
+    ['RL', '左后', 0, -v.rear_track / 2],
+    ['RR', '右后', 0, v.rear_track / 2],
+  ].map(([id, name, x, y]) => ({ id, name, x, y, angle: row.value.wheel_deg[id] }))
+})
+const swept = computed(() => {
+  if (!wheels.value.length) return []
+  return poses.value.slice(0, index.value + 1).filter((_, i) => i % 3 === 0)
+})
 const bounds = computed(() => {
   const p = poses.value
   const xs = p.map((a) => a[0]),
@@ -223,6 +237,7 @@ function start() {
         <div class="legend">
           <span>● 当前锥桶 {{ row.cones_dr.length }}</span
           ><span>━ 后轴轨迹</span><span>━ 后续 2 秒实迹</span>
+          <span v-if="row.predicted_xy" style="color: #205ed0">┄ 网络预测</span>
         </div>
         <svg class="plot" viewBox="0 0 720 460" aria-label="后轴行驶轨迹">
           <defs>
@@ -243,6 +258,20 @@ function start() {
             :cy="Y(y)"
             :r="data.radius * bounds.s"
             fill="#adbac9"
+          />
+          <rect
+            v-for="([x, y, yaw], i) in swept"
+            :key="'body' + i"
+            :transform="`translate(${X(x)} ${Y(y)}) rotate(${-yaw}) scale(${bounds.s})`"
+            :x="-vehicle.rear_overhang"
+            :y="-vehicle.width / 2"
+            :width="vehicle.length"
+            :height="vehicle.width"
+            fill="#127e76"
+            fill-opacity=".018"
+            stroke="#127e76"
+            stroke-opacity=".16"
+            stroke-width=".025"
           />
           <polyline :points="line(poses)" stroke="#127e76" stroke-width="3" fill="none" />
           <polyline :points="line(future)" stroke="#7255ce" stroke-width="5" fill="none" />
@@ -279,9 +308,32 @@ function start() {
               fill="#59c8b8"
               fill-opacity=".28"
             />
-            <g v-for="side in [-1, 1]" :key="side" fill="#10364c">
-              <circle :cx="vehicle.wheelbase" :cy="(side * vehicle.front_track) / 2" r=".12" />
-              <circle cx="0" :cy="(side * vehicle.rear_track) / 2" r=".12" />
+            <polyline
+              v-if="row.predicted_xy"
+              :points="row.predicted_xy.map(([x, y]) => x + ',' + -y).join(' ')"
+              stroke="#205ed0"
+              stroke-width=".11"
+              stroke-dasharray=".22 .12"
+              fill="none"
+            />
+            <g v-if="wheels.length">
+              <rect
+                v-for="w in wheels"
+                :key="w.id"
+                :transform="`translate(${w.x} ${w.y}) rotate(${-w.angle})`"
+                x="-.28"
+                y="-.09"
+                width=".56"
+                height=".18"
+                rx=".04"
+                fill="#10364c"
+              />
+            </g>
+            <g v-else>
+              <g v-for="side in [-1, 1]" :key="side" fill="#10364c">
+                <circle :cx="vehicle.wheelbase" :cy="(side * vehicle.front_track) / 2" r=".12" />
+                <circle cx="0" :cy="(side * vehicle.rear_track) / 2" r=".12" />
+              </g>
             </g>
           </g>
           <path
@@ -314,6 +366,10 @@ function start() {
         </div>
         <p>
           后轴航向 {{ row.rear_pose_dr[2].toFixed(1) }}°
+          <template v-if="wheels.length">
+            <span v-for="w in wheels" :key="w.id"> · {{ w.name }} {{ w.angle.toFixed(1) }}°</span>
+            <br />截至当前最小净距 {{ row.min_gap_so_far_m.toFixed(3) }} m
+          </template>
           <span v-if="data.reason">
             · {{ data.direction === 'left' ? '左转' : '右转' }} · #{{ data.seed }} ·
             {{ data.reason === 'success' ? '通过' : data.reason }} · 最小车身净距

@@ -1,0 +1,32 @@
+sensor: {bev_h: 96, bev_w: 96, x_min: -6, x_max: 16, y_min: -16, y_max: 16}
+scenario:
+  inner_length: [4.60, 5.30]   # first cone to inside vertex
+  half_width: [2.375, 2.490]
+  spacing: [0.51, 0.51]
+  exit_len: 10
+  cone_radius: 0.30
+  noise_std: 0.05
+  dropout: 0.08
+  speed: 1.5
+  history_before_entry: 3     # samples before rear axle reaches first cone
+  start_jitter: 0.06
+  prediction_weight: 0.15
+carla:
+  town: auto
+  map_origins:
+    Town04: {x: 202, y: 237, z: 0, yaw: 90}
+    Town10HD_Opt: {x: -59.5, y: -15, z: 0, yaw: 0}
+    Town10HD: {x: -59.5, y: -15, z: 0, yaw: 0}
+vehicle:
+  length: 5.380
+  width: 2.020
+  height: 1.838
+  wheelbase: 3.400
+  front_track: 1.736
+  rear_track: 1.730
+  rear_overhang: 0.990        # estimated
+  steering:                   # actual wheel angles, degrees, positive left
+    FL: {min_deg: -20, max_deg: 25, rate_deg_s: 30}
+    FR: {min_deg: -20, max_deg: 25, rate_deg_s: 30}
+    RL: {min_deg: -20, max_deg: 25, rate_deg_s: 30}
+    RR: {min_deg: -20, max_deg: 25, rate_deg_s: 30}

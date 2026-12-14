@@ -1,5 +1,5 @@
 """Low-speed Ackermann geometry. Pose reference is always the rear axle centre."""
-from dataclasses import dataclass, astuple
+from dataclasses import dataclass
 import math
 
 import numpy as np
@@ -8,7 +8,7 @@ from carroute.common.geometry import to_ego_frame
 
 
 @dataclass(frozen=True)
-class Vehicle:
+class Body:
     length: float
     width: float
     height: float
@@ -16,27 +16,24 @@ class Vehicle:
     front_track: float
     rear_track: float
     rear_overhang: float
-    inner_steer_deg: float
 
     def __post_init__(self):
-        if not all(math.isfinite(x) and x > 0 for x in astuple(self)):
+        dimensions = (self.length, self.width, self.height, self.wheelbase,
+                      self.front_track, self.rear_track, self.rear_overhang)
+        if not all(math.isfinite(x) and x > 0 for x in dimensions):
             raise ValueError("Vehicle dimensions and angles must be finite and positive")
         if (self.wheelbase + self.rear_overhang >= self.length or
-                max(self.front_track, self.rear_track) > self.width or self.inner_steer_deg >= 90):
-            raise ValueError("Inconsistent overhang, track or steering angle")
+                max(self.front_track, self.rear_track) > self.width):
+            raise ValueError("Inconsistent overhang or track")
 
     @property
     def offset(self):
         return self.length/2 - self.rear_overhang
 
-    @property
-    def max_curvature(self):
-        return 1 / (self.wheelbase / math.tan(math.radians(self.inner_steer_deg)) + self.front_track/2)
-
     def wheels(self):
         return np.array([[x, side*track/2] for x, track in
                          ((self.wheelbase, self.front_track), (0., self.rear_track))
-                         for side in (-1, 1)])
+                         for side in (1, -1)])
 
     def gaps(self, cones, pose, radius):
         pts = to_ego_frame(cones, pose[:2], pose[2])
@@ -44,6 +41,20 @@ class Vehicle:
         wheel = pts[:, None, :] - self.wheels()
         return (float(np.linalg.norm(outside, axis=1).min() - radius),
                 float(np.linalg.norm(wheel, axis=2).min() - radius))
+
+
+@dataclass(frozen=True)
+class Vehicle(Body):
+    inner_steer_deg: float
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not 0 < self.inner_steer_deg < 90:
+            raise ValueError("Invalid steering angle")
+
+    @property
+    def max_curvature(self):
+        return 1 / (self.wheelbase / math.tan(math.radians(self.inner_steer_deg)) + self.front_track/2)
 
     def step(self, pose, curvature, distance, cones, radius):
         k = float(np.clip(curvature, -self.max_curvature, self.max_curvature))

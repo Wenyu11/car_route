@@ -5,15 +5,22 @@ import numpy as np
 from carroute.common.geometry import to_ego_frame
 
 
-def layout(cfg, seed, sign):
-    if sign not in (-1, 1):
-        raise ValueError("Use +1 for left, -1 for right")
+def dimensions(cfg, seed):
     rng = np.random.default_rng(seed)
     half = rng.uniform(*cfg["half_width"])
     spacing = rng.uniform(*cfg["spacing"])
+    entry = (half + rng.uniform(*cfg["inner_length"]) if "inner_length" in cfg
+             else cfg["entry_len"])
+    return half, spacing, entry
+
+
+def layout(cfg, seed, sign):
+    if sign not in (-1, 1):
+        raise ValueError("Use +1 for left, -1 for right")
+    half, spacing, entry = dimensions(cfg, seed)
     edges = []
     for offset in (half, -half):
-        a = np.array([-cfg["entry_len"], offset])
+        a = np.array([-entry, offset])
         b = np.array([-offset, offset])
         c = np.array([-offset, cfg["exit_len"]])
         def line(x, y):

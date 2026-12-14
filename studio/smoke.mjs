@@ -18,6 +18,18 @@ try {
   assert.equal(await page.locator('.entry').count(), 1)
   await page.getByLabel('搜索行程编号').fill('')
   await page.waitForSelector('.plot')
+  if (process.env.STUDIO_FOUR_WHEEL) {
+    await page.getByRole('button', { name: '闭环评估', exact: true }).click()
+    await page.getByText(/截至当前最小净距/).waitFor()
+    await page.getByText(/网络预测/).waitFor()
+    for (const wheel of ['左前', '右前', '左后', '右后']) {
+      assert.ok((await page.locator('section').innerText()).includes(wheel))
+    }
+    await page.getByLabel('行程帧').press('Home')
+    await page.getByText(/左前 0.0°/).waitFor()
+    await page.locator('.entry').nth(1).click()
+    await page.getByText(/右转/).waitFor()
+  }
   if (process.env.STUDIO_SCREEN) await page.screenshot({ path: process.env.STUDIO_SCREEN })
   assert.deepEqual(errors, [])
   console.log('Studio filters, split and playback passed')
