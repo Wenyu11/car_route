@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+studio/node_modules/
+studio/dist/
 
 # ---- CARLA 引擎（数 GB，第三方资源，含许可，不上传）----
 carla_0.9.15/

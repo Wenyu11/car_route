@@ -65,6 +65,7 @@ def evaluate(cfg, weights, seed, pairs, out, traces=False, watch=False):
                 rows.append(row)
                 report = dict(sha256=checksum,
                               carla=version, config=cfg["square"],
+                              scenario=cfg["scenario"], vehicle=cfg["vehicle"],
                               total=len(rows), successes=sum(r["success"] for r in rows), episodes=rows)
                 out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     for direction in ("left", "right"):

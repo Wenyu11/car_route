@@ -38,6 +38,7 @@ class SquareEnv(gym.Env):
         sc = dict(self.cfg, **layout)
         sc.update(turn_direction="left", strict_corner=True)
         track = build_scenario(sc)
+        self.scenario = sc
         self.finish = track["reference_path"][-1, 1] - self.margin
         corner = track["reference_path"][-1, 0]
         self.cones = track["cones"] - [corner, 0]
@@ -69,4 +70,8 @@ class SquareEnv(gym.Env):
         passed = not failed and y >= self.finish and abs(x) < 1.5
         reward = ds + .05 * min(clearance, .4) - .2 * (u - self.steer) ** 2
         reward += 20. if passed else -20. if failed else 0.
-        return self.observe(), float(reward), bool(passed or failed), self.steps >= self.dynamics["max_steps"], {"success": bool(passed)}
+        timeout = self.steps >= self.dynamics["max_steps"]
+        reason = ("success" if passed else "collision" if clearance <= 0 else
+                  "off_track" if failed else "timeout" if timeout else "running")
+        info = {"success": bool(passed), "reason": reason, "clearance": float(clearance)}
+        return self.observe(), float(reward), bool(passed or failed), timeout, info

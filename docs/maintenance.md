@@ -16,6 +16,8 @@ $py = ".\.venv\Scripts\python.exe"
 |---|---|---|
 | 看发布模型左右各跑一遍 | `& $py -m carroute eval-square --pairs 1 --watch` | 先启动空闲的 Town04 0.9.15 异步实例 |
 | 不启动 CARLA 检查权重 | `& $py -m carroute check-square` | 默认每个模型 64 集 |
+| 查看和筛选直角示范 | [工作台安装和使用](studio.md) · `& $py -m carroute studio` | 可保存整集清单，CARLA 回放与离线评估均为只读 |
+| 复现筛选后的训练 | `& $py -m carroute train-square --selection configs/examples/square_passed.json --out artifacts/filtered` | [示例清单](../configs/examples/square_passed.json)仅含通过的仿真示范，原发布权重保持不变 |
 | 采集通用 BEV 数据 | `& $py -m carroute collect --help` | 默认运动学环境，动作来自专家 |
 | 使用自己的训练结果 | `check-square --directory` 或 `eval-square --weights` | 前者传文件夹，后者传具体 NPZ |
 | 新增通用场地 | [直道示例](../carroute/scenarios/straight.py)和[场景注册表](../carroute/scenarios/registry.py) | 首先用运动学环境验证几何 |

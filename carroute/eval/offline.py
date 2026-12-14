@@ -2,15 +2,18 @@
 import torch
 
 
+@torch.no_grad()
+def rollout(env, net, seed, record=None):
+    obs, _ = env.reset(seed=seed)
+    while True:
+        u = net(torch.from_numpy(obs)).clamp(-1, 1).numpy()
+        before = env.pose.copy() if record else None
+        obs, _, done, timeout, info = env.step(u)
+        if record:
+            record(before, float(u[0]), info)
+        if done or timeout:
+            return info
+
+
 def score(env, net, seed, count=64):
-    ok = 0
-    with torch.no_grad():
-        for i in range(count):
-            obs, _ = env.reset(seed=seed + i)
-            while True:
-                u = net(torch.from_numpy(obs)).clamp(-1, 1).numpy()
-                obs, _, done, timeout, info = env.step(u)
-                if done or timeout:
-                    ok += int(info["success"])
-                    break
-    return ok
+    return sum(int(rollout(env, net, seed + i)["success"]) for i in range(count))

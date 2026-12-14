@@ -4,6 +4,7 @@ from importlib import import_module
 
 COMMANDS = {
     "collect": ("carroute.data.collect", "main"),
+    "studio": ("carroute.studio.server", "main"),
     "train-square": ("carroute.train.square", "main"),
     "train-bc": ("carroute.train.bc", "main"),
     "train-rl": ("carroute.train.rl", "main"),

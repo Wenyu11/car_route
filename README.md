@@ -1,6 +1,6 @@
 # CarRoute · CARLA 严格直角弯
 
-**[维护指南](docs/maintenance.md)** · [实车数据离线操作手册](docs/real-data.md) · [新增场景与车型示例](configs/examples/) · [训练与验收协议](docs/square.md) · [模型元数据](checkpoints/square/metadata.json)
+**[轨迹工作台](docs/studio.md)** · [维护指南](docs/maintenance.md) · [实车数据离线操作手册](docs/real-data.md) · [新增场景与车型示例](configs/examples/) · [训练与验收协议](docs/square.md) · [模型元数据](checkpoints/square/metadata.json)
 
 在 CARLA Town04 中驾驶 Tesla Model 3 通过两排锥桶组成的 **90° 直角走廊**。内边界、外边界和中心线各由两段正交直线组成，拐点保留锥桶。车辆按物理约束连续转弯。
 
@@ -60,6 +60,21 @@ $py = ".\.venv\Scripts\python.exe"
 每个 pair 含左右各一次。低于指定的整体通过率时命令返回非零退出码。异步物理的帧间隔和运行负载会影响轨迹，重复测试可能得到不同结果。评估会创建车辆、锥桶和传感器，结束后清理本次创建的对象。
 
 ## 3. 从头训练
+
+想先看轨迹再选样本，可用[本地轨迹工作台](docs/studio.md)。安装基础依赖及 Node.js 24 后，在项目根目录执行以下命令。首次安装、构建后，只需执行最后一行，等待服务启动并打开 [127.0.0.1:8765](http://127.0.0.1:8765/)。
+
+~~~powershell
+& $py -m pip install -r requirements-studio.txt
+npm.cmd --prefix studio ci
+npm.cmd --prefix studio run build
+& $py -m carroute studio
+~~~
+
+[![工作台中筛选通过的离线示范，逐帧对照车身、锥桶和专家转向标签](docs/studio.png)](docs/studio.md)
+
+默认展示 192 条离线示范。可以按轨迹保存训练集、启动 BC 和 PPO、查看任务进度、对照不同模型的离线验证轨迹。CARLA 轨迹须用 `--report` 显式加载，只可回放。工作台不会读取实车数据目录。
+
+如需直接复现原始全量训练，运行以下命令。
 
 ~~~powershell
 & $py -m carroute train-square --config configs/square.yaml --out artifacts/square

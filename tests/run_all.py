@@ -21,6 +21,7 @@ MODULES = [
     "test_planning",
     "test_square",
     "test_maintenance",
+    "test_studio",
 ]
 
 
