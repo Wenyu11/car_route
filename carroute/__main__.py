@@ -1,7 +1,5 @@
 """Single entry point for the DR trajectory pipeline."""
 import argparse
-from contextlib import closing, nullcontext
-import hashlib
 import json
 from pathlib import Path
 
@@ -9,9 +7,7 @@ import torch
 
 from carroute.common.config import load_config
 from carroute.data.drives import load_drives, train_selected, fingerprint
-from carroute.data.trajectory import TrajectorySpec
-from carroute.eval.corner import run
-from carroute.model.trajectory import RearTrajectory
+from carroute.eval.report import evaluate
 
 
 def main(argv=None):
@@ -30,6 +26,7 @@ def main(argv=None):
             else:
                 p.add_argument("--report", type=Path, action="append", default=[])
                 p.add_argument("--port", type=int, default=8765)
+                p.add_argument("--carla-port", type=int, help="Enable evaluation on a local CARLA instance")
         else:
             p.add_argument("--host", default="127.0.0.1")
             p.add_argument("--port", type=int, default=2000)
@@ -57,7 +54,8 @@ def main(argv=None):
         drives = load_drives(cfg, args.real, args.sim)
         if args.command == "studio":
             from carroute.studio.server import serve
-            return serve(cfg, drives, args.out or Path("artifacts/studio-dr"), args.epochs, args.port, args.report)
+            return serve(cfg, drives, args.out or Path("artifacts/studio-dr"), args.epochs, args.port, args.report,
+                         carla_port=args.carla_port)
         if args.selection:
             selection = json.loads(args.selection.read_text(encoding="utf8"))
         elif args.real:
@@ -83,33 +81,18 @@ def main(argv=None):
     args.start = args.start or ("center" if four_wheel else "align")
     if four_wheel and args.start != "center":
         parser.error("The four-wheel profile uses --start center")
-    model = RearTrajectory(cfg["sensor"], TrajectorySpec()).restore(args.weights)
-    session = nullcontext()
-    if not args.offline:
-        from carroute.simulated.server import Scene
-        session = closing(Scene(cfg, args.host, args.port, args.town, args.watch))
-    with session as scene:
-        motion = "four_wheel_kinematic" if four_wheel else "rear_axle_kinematic"
-        report = dict(site=scene.info if scene else None, motion=motion, start=args.start,
-                      sha256=hashlib.sha256(args.weights.read_bytes()).hexdigest(),
-                      vehicle=cfg["vehicle"], scenario=cfg["scenario"], episodes=[])
-        print(report["site"], flush=True)
-        for seed in range(args.seed, args.seed+args.pairs):
-            for sign in (1, -1):
-                ep = run(cfg, model, seed, sign, scene, args.start)
-                report["episodes"].append(ep)
-                print(seed, ep["direction"], ep["reason"], round(ep["min_gap_m"], 4), flush=True)
-        report["total"] = len(report["episodes"])
-        report["passed"] = sum(e["reason"] == "success" for e in report["episodes"])
-        report["passed_by_direction"] = {
-            side: sum(e["reason"] == "success" and e["direction"] == side for e in report["episodes"])
-            for side in ("left", "right")}
-        print(f"{report['passed']}/{report['total']} passed")
-        args.out.parent.mkdir(exist_ok=True, parents=True)
-        with args.out.open("x", encoding="utf8") as f:
-            json.dump(report, f, allow_nan=False)
-        if report["passed"]/report["total"] < args.min_rate:
-            raise SystemExit(1)
+    def progress(ep):
+        print(ep["seed"], ep["direction"], ep["reason"], round(ep["min_gap_m"], 4), flush=True)
+
+    report = evaluate(cfg, args.weights, args.seed, args.pairs, args.start,
+                      host=None if args.offline else args.host, port=args.port, town=args.town,
+                      watch=args.watch, on_start=lambda site: print(site, flush=True), on_episode=progress)
+    print(f"{report['passed']}/{report['total']} passed")
+    args.out.parent.mkdir(exist_ok=True, parents=True)
+    with args.out.open("x", encoding="utf8") as f:
+        json.dump(report, f, allow_nan=False)
+    if report["passed"]/report["total"] < args.min_rate:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

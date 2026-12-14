@@ -9,6 +9,25 @@ from carroute.scenarios.corner import synthetic
 from carroute.scenarios.four_wheel import demonstration
 
 
+def read_jsonl(lines):
+    """Only retain the documented fields, even if a log has extra columns."""
+    grouped = defaultdict(list)
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            raw = json.loads(line)
+            row = {k: raw[k] for k in ("episode_id", "ts_us", "rear_pose_dr", "cones_dr")}
+            if "pose_ts_us" in raw:
+                row["pose_ts_us"] = raw["pose_ts_us"]
+            if type(row["episode_id"]) is not int or type(row["ts_us"]) is not int:
+                raise ValueError
+            grouped[f'real/{row["episode_id"]}'].append(row)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"第 {number} 行不是有效的 DR 记录，请检查字段和整数时间戳") from exc
+    return dict(grouped)
+
+
 def load_drives(cfg, files, count, first=1000):
     drives = {}
     for i in range(first, first+count):
@@ -16,18 +35,8 @@ def load_drives(cfg, files, count, first=1000):
                 else synthetic(cfg["scenario"], i))
         drives[f"sim/{i}"] = list(rows)
     for file in files:
-        grouped = defaultdict(list)
         with Path(file).open(encoding="utf-8-sig") as src:
-            for line in src:
-                if not line.strip():
-                    continue
-                raw = json.loads(line)
-                row = {k: raw[k] for k in ("episode_id", "ts_us", "rear_pose_dr", "cones_dr")}
-                if "pose_ts_us" in raw:
-                    row["pose_ts_us"] = raw["pose_ts_us"]
-                if type(row["episode_id"]) is not int:
-                    raise ValueError("Expected an integer episode_id")
-                grouped[f'real/{row["episode_id"]}'].append(row)
+            grouped = read_jsonl(src)
         if grouped.keys() & drives.keys():
             raise ValueError("Duplicate real drive IDs across files")
         drives.update(grouped)

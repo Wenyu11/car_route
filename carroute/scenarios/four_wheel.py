@@ -107,12 +107,13 @@ def initial_pose(sc, seed, rng):
     return np.array([-entry-warmup*DT*sc["speed"], rng.uniform(-jitter, jitter), 0.]), half, entry
 
 
-def demonstration(cfg, episode):
+def demonstration(cfg, episode, *, replay_side=None):
     """Expert uses clean simulated geometry only here. The network sees noisy DR scans."""
     sc = cfg["scenario"]
     car = FourWheelSteering.from_config(cfg["vehicle"])
-    rng = np.random.default_rng(episode+1000000)
-    side = 1 if episode % 2 == 0 else -1
+    # Regenerate the evaluation start and layout, but follow a clean expert path.
+    rng = np.random.default_rng(episode + (2000000 if replay_side else 1000000))
+    side = replay_side or (1 if episode % 2 == 0 else -1)
     cones = layout(sc, episode, side)
     pose, half, _ = initial_pose(sc, episode, rng)
     controller = CornerTracker(car, sc, side, pose[2])
