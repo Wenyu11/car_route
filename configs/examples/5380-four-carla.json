@@ -1,0 +1,79 @@
+{
+  "format": "carroute-trial-v1",
+  "profile": {
+    "name": "5380 · 四轮独立转向",
+    "mode": "four",
+    "dimensions": {
+      "length": 5.38,
+      "width": 2.02,
+      "height": 1.838,
+      "wheelbase": 3.4,
+      "front_track": 1.736,
+      "rear_track": 1.73,
+      "rear_overhang": 0.99
+    },
+    "steering": {
+      "FL": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      },
+      "FR": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      },
+      "RL": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      },
+      "RR": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      }
+    },
+    "scene": {
+      "inner_length": [
+        4.6,
+        5.3
+      ],
+      "exit_len": 10,
+      "speed": 1.5,
+      "cone_radius": 0.3,
+      "noise_std": 0.05,
+      "dropout": 0.08,
+      "start_jitter": 0.06,
+      "history_before_entry": 3,
+      "prediction_weight": 0.15,
+      "width": [
+        4.75,
+        4.98
+      ],
+      "spacing": 0.51,
+      "kind": "strict_corner_v1"
+    }
+  },
+  "trial": {
+    "settings": {
+      "seed": 321,
+      "batch_size": 32,
+      "learning_rate": 0.001,
+      "optimizer_name": "Adam",
+      "objective": "smooth_l1",
+      "architecture": "rear_xy_v1"
+    },
+    "initialize_from": null,
+    "name": "5380 四轮窄弯 · 60 次复测",
+    "epochs": 7,
+    "test": {
+      "mode": "carla",
+      "seed": 94000,
+      "pairs": 30
+    },
+    "first": 1000,
+    "count": 60,
+    "three_way": false
+  }
+}

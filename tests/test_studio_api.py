@@ -32,5 +32,13 @@ class LocalReview(unittest.TestCase):
                 wrong = dict(split, validation=split["train"])
                 self.assertEqual(client.post("/api/sets", json=wrong, headers=headers).status_code, 400)
                 saved = client.post("/api/sets", json=split, headers=headers).json()["id"]
-                self.assertEqual(client.get("/api/state").json()["versions"][saved], split)
+                normalized = dict(split, holdout=[])
+                self.assertEqual(client.get("/api/state").json()["versions"][saved], normalized)
+                other = client.post("/api/sets", json=normalized, headers=headers).json()["id"]
+                self.assertEqual(client.get("/api/state").json()["versions"][other], normalized)
+                path = app.state.workflow.library.manifest(state["fingerprint"], saved)
+                path.write_text(json.dumps(split), encoding="utf8")
+                restored = create_app(cfg, drives, root, epochs=1)
+                self.assertEqual(restored.state.workflow.library.versions[saved], normalized)
+                self.assertNotIn("holdout", json.loads(path.read_text(encoding="utf8")))
                 self.assertEqual(client.get("/dummy.jsonl").status_code, 404)

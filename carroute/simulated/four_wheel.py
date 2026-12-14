@@ -30,17 +30,25 @@ class Limit:
 
 
 @dataclass(frozen=True)
+class FixedWheel:
+    """A non-steerable wheel is aligned with the longitudinal axis."""
+    min_deg = max_deg = rate_deg_s = 0.
+
+
+@dataclass(frozen=True)
 class FourWheelSteering:
     body: Body
-    limits: tuple[Limit, ...]
+    limits: tuple[Limit | FixedWheel, ...]
 
     @classmethod
     def from_config(cls, cfg):
         geometry = dict(cfg)
         limits = geometry.pop("steering")
-        if set(limits) != set(WHEELS):
-            raise ValueError("Expected steering limits for FL, FR, RL, RR")
-        return cls(Body(**geometry), tuple(Limit(**limits[key]) for key in WHEELS))
+        front = geometry.pop("front_only", False)
+        if type(front) is not bool or set(limits) != set(WHEELS[:2] if front else WHEELS):
+            raise ValueError("Steerable wheels do not match the selected steering mode")
+        return cls(Body(**geometry), tuple(Limit(**limits[key]) if key in limits else FixedWheel()
+                                          for key in WHEELS))
 
     def __post_init__(self):
         if len(self.limits) != 4:
@@ -79,6 +87,13 @@ class FourWheelSteering:
         """Extreme feasible yaw per metre. Each wheel contributes two half planes."""
         if sign not in (-1, 1):
             raise ValueError("Expected signed turn direction")
+        if isinstance(self.limits[2], FixedWheel):
+            # The rear axle cannot move sideways. Either front wheel may bind.
+            radii = []
+            for (x, y), limit in zip(self.centres[:2], self.limits[:2]):
+                angle = limit.max_deg if sign > 0 else -limit.min_deg
+                radii.append(x/math.tan(math.radians(angle)) + sign*y)
+            return self.check(Twist(sign/max(radii), 0.))
         bounds = []
         for (x, y), limit in zip(self.centres, self.limits):
             for angle in (limit.min_deg, limit.max_deg):
@@ -108,6 +123,8 @@ class FourWheelSteering:
         dk, dv = target.yaw-k, target.lateral-v
         fraction = 1.
         for (x, y), limit in zip(self.centres, self.limits):
+            if isinstance(limit, FixedWheel):
+                continue
             angle = math.degrees(math.atan2(v+x*k, 1-y*k))
             goal = math.degrees(math.atan2(target.lateral+x*target.yaw, 1-y*target.yaw))
             travel = limit.rate_deg_s*dt

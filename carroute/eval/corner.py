@@ -47,10 +47,10 @@ def approach(samples, sc, car):
 
 def run(cfg, net, seed, sign, scene=None, start=None):
     if "steering" in cfg["vehicle"]:
-        from carroute.eval.four_wheel import run_four_wheel
+        from carroute.scenarios.registry import rollout
         if start not in (None, "center"):
             raise ValueError("The four-wheel scenario requires a centre start")
-        return run_four_wheel(cfg, net, seed, sign, scene)
+        return rollout(cfg, net, seed, sign, scene)
     start = start or "align"
     sc = cfg["scenario"]
     car = Vehicle(**cfg["vehicle"])

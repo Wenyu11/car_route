@@ -24,8 +24,13 @@ try {
     Write-Output "CarRoute Studio  http://127.0.0.1:$Port/"
     Write-Output "Workspace  $workspacePath"
     $options = @('studio', '--config', 'configs/four_wheel.yaml', '--sim', '60',
-        '--port', $Port, '--carla-port', $CarlaPort, '--out', $workspacePath,
-        '--report', 'reports/carla-0.9.16/four-wheel/4ws-town10.json')
+        '--port', $Port, '--carla-port', $CarlaPort, '--out', $workspacePath)
+    $example = 'reports/carla-0.9.16/four-wheel/4ws-town10.json'
+    if (Test-Path -LiteralPath $example) {
+        $options += @('--report', $example)
+    } else {
+        Write-Warning 'Optional CARLA playback missing. Training and evaluation remain available.'
+    }
     & $python -m carroute @options
     if ($LASTEXITCODE -ne 0) { throw 'CarRoute Studio stopped with an error.' }
 } finally {

@@ -1,7 +1,17 @@
 import { ref, computed, reactive } from 'vue'
 
 export const state = ref(null)
-export const page = ref('library')
+const params = new URLSearchParams(location.search)
+export const page = ref(
+  ['profiles', 'train', 'models', 'evaluate'].includes(params.get('view')) ? params.get('view') : 'library',
+)
+export const profile = computed(() => state.value.profiles.find((p) => p.id === state.value.profile))
+export const modeName = { front: '仅前轮转向', four: '四轮独立转向', reference: '前轮参考轨迹' }
+export function switchProfile(id, view = 'library') {
+  if (!id) return
+  if (id === state.value.profile) return navigate(view)
+  location.assign('/?' + new URLSearchParams({ profile: id, view }))
+}
 export const message = ref('')
 export const error = ref('')
 export const pending = ref(false)
@@ -55,13 +65,16 @@ export function notify(text) {
   clear = setTimeout(() => (message.value = ''), 4200)
 }
 export async function api(path, body) {
+  const scope = state.value?.profile || params.get('profile')
+  const headers = scope ? { 'X-CarRoute-Profile': scope } : {}
   const res = await fetch(
     '/api/' + path,
     body === undefined
-      ? {}
+      ? { headers }
       : {
           method: 'POST',
           headers: {
+            ...headers,
             'Content-Type': body instanceof File ? 'application/octet-stream' : 'application/json',
             'X-CarRoute': 'studio',
           },
@@ -71,11 +84,13 @@ export async function api(path, body) {
   if (!res.ok) {
     const json = await res.json().catch(() => ({}))
     throw Error(
-      typeof json.detail === 'string'
-        ? json.detail
-        : res.status === 422
-          ? '请检查输入范围和必填项'
-          : '请求失败，请检查本地服务',
+      Array.isArray(json.detail)
+        ? '参数错误 · ' + json.detail[0].loc.slice(1).join('.') + ' · ' + json.detail[0].msg
+        : typeof json.detail === 'string'
+          ? json.detail
+          : res.status === 422
+            ? '请检查输入范围和必填项'
+            : '请求失败，请检查本地服务',
     )
   }
   return res.json()
@@ -85,7 +100,7 @@ export async function sync() {
   const id = ++revision
   const response = await api('state')
   if (id !== revision) return
-  if (!response.models) throw Error('当前端口仍在运行旧版服务，请重启工作台或打开新端口 8767。')
+  if (!response.profiles) throw Error('当前端口仍在运行旧版服务，请重启工作台。')
   const first = !state.value
   const wasRunning = state.value?.job?.status === 'running'
   state.value = response
@@ -120,6 +135,7 @@ export function startJob(path, body) {
   return act(async () => {
     const task = await api(path, body)
     await sync()
+    if (task.trial) version.value = task.version
     notify('已启动 · ' + task.name)
   })
 }

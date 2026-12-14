@@ -107,7 +107,7 @@ def initial_pose(sc, seed, rng):
     return np.array([-entry-warmup*DT*sc["speed"], rng.uniform(-jitter, jitter), 0.]), half, entry
 
 
-def demonstration(cfg, episode, *, replay_side=None):
+def demonstration(cfg, episode, *, replay_side=None, observe=detect):
     """Expert uses clean simulated geometry only here. The network sees noisy DR scans."""
     sc = cfg["scenario"]
     car = FourWheelSteering.from_config(cfg["vehicle"])
@@ -119,7 +119,7 @@ def demonstration(cfg, episode, *, replay_side=None):
     controller = CornerTracker(car, sc, side, pose[2])
     state = Twist()
     for tick in range(500):
-        seen = detect(cones, pose, rng, sc)
+        seen = observe(cones, pose, rng, sc)
         yield dict(episode_id=episode, ts_us=tick*100000,
                    rear_pose_dr=[*pose[:2], math.degrees(pose[2])], cones_dr=seen.tolist())
         if side*pose[1] >= sc["exit_len"]:

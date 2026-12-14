@@ -11,13 +11,13 @@ from carroute.scenarios.four_wheel import CornerTracker, DT, initial_pose
 from carroute.simulated.four_wheel import FourWheelSteering, Twist, WHEELS
 
 
-def infer_side(points, initial):
+def infer_side(points, initial, threshold=4.):
     local = to_ego_frame(points, initial[:2], initial[2])
-    arm = local[np.abs(local[:, 1]) > 4., 1]
+    arm = local[np.abs(local[:, 1]) > threshold, 1]
     return int(np.sign(np.median(arm))) if len(arm) else 0
 
 
-def run_four_wheel(cfg, net, seed, sign, scene=None):
+def run_four_wheel(cfg, net, seed, sign, scene=None, *, observe=detect):
     sc = cfg["scenario"]
     car = FourWheelSteering.from_config(cfg["vehicle"])
     spec = TrajectorySpec()
@@ -39,7 +39,7 @@ def run_four_wheel(cfg, net, seed, sign, scene=None):
         if scene is not None:
             scene.draw(pose, car.body)
             cones = scene.observe()
-        seen = detect(cones, pose, rng, sc)
+        seen = observe(cones, pose, rng, sc)
         scans.append(seen)
         frame = dict(episode_id=2*seed+int(sign < 0), ts_us=tick*spec.period_us,
                      rear_pose_dr=[*pose[:2], math.degrees(pose[2])], cones_dr=seen.tolist())
@@ -63,7 +63,7 @@ def run_four_wheel(cfg, net, seed, sign, scene=None):
             # The controller has no layout, seed, true direction or exact cone centres.
             points = np.vstack(scans)
             if tracker is None:
-                side = infer_side(points, initial)
+                side = infer_side(points, initial, max(4., max(sc["half_width"])+sc["start_jitter"]+.4))
                 if not side:
                     reason = "ambiguous_entry"
                     break

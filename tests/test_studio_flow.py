@@ -65,6 +65,96 @@ class Flow(unittest.TestCase):
         self.post("library/edit", keys=["real/1000"], archived=False)
         self.assertEqual(self.state()["drives"][-1]["note"], "test")
 
+    def test_profile_and_trial_recovery(self):
+        original = self.state()
+        recipe = json.loads(Path("configs/examples/4900-four.json").read_text(encoding="utf8"))
+        key = self.post("recipes/prepare", **recipe).json()["id"]
+        self.assertEqual(self.post("recipes/prepare", **recipe).json()["id"], key)
+        self.assertEqual(self.post("profiles", **recipe["profile"]).status_code, 400)
+        self.client.headers["X-CarRoute-Profile"] = key
+        self.assertEqual(self.state()["drives"], [])
+        trial = recipe["trial"]
+        self.assertEqual(self.post("trial", **dict(trial, first=92000)).status_code, 400)
+        job = self.post("trial", **trial).json()
+        completed = self.wait()
+        self.assertEqual(completed["models"][-1]["training"], trial["settings"])
+        self.assertEqual(completed["reports"][-1]["total"], 2)
+        self.connect()
+        self.assertEqual(self.state()["drives"], original["drives"])
+        self.assertEqual(self.post("evaluate/"+job["run"], **trial["test"]).status_code, 400)
+        self.assertEqual(self.post("train/"+job["version"]).status_code, 400)
+        self.client.headers["X-CarRoute-Profile"] = key
+        self.assertEqual(self.state()["models"], completed["models"])
+        bad = self.post("sets", fingerprint=completed["fingerprint"],
+                        train=["sim/2005"], validation=["sim/2001"]).json()["id"]
+        self.assertEqual(self.post("train/"+bad, initialize_from=job["run"]).status_code, 400)
+        self.assertEqual(self.post("train/"+job["version"], initialize_from=job["run"]).status_code, 200)
+        fine = self.wait()["models"][-1]
+        self.assertEqual(fine["parent"]["sha256"], completed["models"][-1]["sha256"])
+        self.assertEqual(self.post("evaluate/"+fine["id"], mode="offline", pairs=1, seed=2000).status_code, 400)
+
+    def test_impossible_demo_rejected(self):
+        self.client.headers["X-CarRoute-Profile"] = "front"
+        self.assertEqual(self.post("trial", count=4).status_code, 400)
+        self.assertEqual(self.state()["drives"], [])
+        self.assertEqual(self.state()["jobs"], [])
+
+    def test_three_way_fit_and_isolation(self):
+        import csv
+        from xml.etree import ElementTree
+        self.assertEqual(self.post("trial", first=3200, count=10, three_way=True, epochs=2,
+                                   settings=dict(architecture="pooled_mlp_v1")).status_code, 200)
+        state = self.wait()
+        job = state["job"]
+        metrics = job["metrics"]
+        self.assertEqual([metrics[k+"_drives"] for k in ("train", "validation", "test")], [8, 1, 1])
+        self.assertEqual(len(metrics["test"]["network"]["by_step_m"]), 20)
+        self.assertEqual(job["validation_losses"], [r["validation_loss"] for r in metrics["history"]])
+        key = job["model"]
+        url = f"/api/models/{key}/"
+        rows = list(csv.DictReader(self.client.get(url+"history.csv").text.splitlines()))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["test_loss"], "")
+        self.assertEqual(float(rows[1]["test_loss"]), metrics["test"]["loss"])
+        ElementTree.fromstring(self.client.get(url+"fit.svg").content)
+        self.assertEqual(self.client.get(url+"fit.svg?profile=wide").status_code, 404)
+        self.assertEqual(self.client.get(url+"run.json").status_code, 404)
+        self.assertEqual(self.post("evaluate/"+key, mode="offline", pairs=1, seed=3209).status_code, 400)
+        args = dict(fingerprint=state["fingerprint"], train=["sim/3200"], validation=["sim/3208"])
+        self.assertEqual(self.post("sets", **args, holdout=["sim/3208"]).status_code, 400)
+        bad = self.post("sets", **args, holdout=["sim/3202"]).json()["id"]
+        self.assertEqual(self.post("train/"+bad, initialize_from=key,
+                                   settings=dict(architecture="pooled_mlp_v1")).status_code, 400)
+        self.connect()
+        self.assertEqual(self.state()["versions"][job["version"]]["holdout"], ["sim/3209"])
+        self.assertEqual(self.client.get(url+"fit.svg").status_code, 200)
+
+    def test_extensions_and_contracts(self):
+        contract = self.client.get("/api/contracts").json()
+        self.assertEqual(contract["version"], 1)
+        self.assertIn("pooled_mlp_v1", contract["architectures"])
+        self.assertIn("short_range_corner_v1", contract["scenarios"])
+        self.assertEqual(contract["recipe"]["properties"]["format"]["const"], "carroute-trial-v1")
+        recipe = json.loads(Path("configs/examples/4900-short-mlp.json").read_text(encoding="utf8"))
+        settings = recipe["trial"]["settings"]
+        for change in ({"architecture": "unknown"}, {"learnings_rate": 1.}):
+            bad = dict(recipe, trial=dict(recipe["trial"], settings=dict(settings, **change)))
+            self.assertEqual(self.post("recipes/prepare", **bad).status_code, 422)
+        key = self.post("recipes/prepare", **recipe).json()["id"]
+        self.client.headers["X-CarRoute-Profile"] = key
+        job = self.post("trial", **recipe["trial"]).json()
+        result = self.wait()
+        model = result["models"][-1]
+        self.assertEqual(model["architecture"], "pooled_mlp_v1")
+        self.assertEqual(result["scenario"]["kind"], "short_range_corner_v1")
+        self.assertEqual(self.post("train/"+job["version"], initialize_from=model["id"]).status_code, 400)
+        replay = result["drives"][-1]["key"]
+        self.assertEqual(self.post("library/rebuild", key=replay).status_code, 200)
+        self.connect()
+        self.client.headers["X-CarRoute-Profile"] = key
+        self.assertEqual(self.state()["models"][-1], model)
+        self.assertEqual(self.post("predict/"+model["id"], key="sim/2000").status_code, 200)
+
     def test_version_train_evaluate_feedback(self):
         before = self.state()
         version = self.post("sets", name="baseline split", fingerprint=before["fingerprint"],

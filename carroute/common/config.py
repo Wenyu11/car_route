@@ -10,8 +10,13 @@ def load_config(path="configs/real.yaml", vehicle=None):
     if vehicle:
         cfg["vehicle"] = yaml.safe_load(Path(vehicle).read_text(encoding="utf-8-sig"))
     sc = cfg["scenario"]
+    if "kind" in sc:
+        from carroute.scenarios.registry import resolve
+        if "steering" not in cfg["vehicle"]:
+            raise ValueError("Registered scenarios require per-wheel steering configuration")
+        resolve(cfg)
     if ("steering" in cfg["vehicle"]) != ("inner_length" in sc):
-        raise ValueError("Use a four-wheel vehicle with the four-wheel scenario profile")
+        raise ValueError("Use per-wheel limits with the strict inner-length scenario")
     if "inner_length" in sc:
         for key in ("inner_length", "half_width", "spacing"):
             low, high = sc[key]

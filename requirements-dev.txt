@@ -1,0 +1,3 @@
+-r requirements.txt
+-r requirements-studio.txt
+ruff==0.11.12

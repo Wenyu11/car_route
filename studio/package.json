@@ -6,6 +6,7 @@
   "scripts": {
     "build": "vite build",
     "test": "node smoke.mjs",
+    "check": "prettier --check src \"*.mjs\" vite.config.js index.html",
     "format": "prettier --write src smoke.mjs vite.config.js index.html"
   },
   "dependencies": {

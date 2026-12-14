@@ -5,13 +5,13 @@ import numpy as np
 import torch
 
 from carroute.data.trajectory import TrajectorySpec, examples
-from carroute.model.trajectory import RearTrajectory
+from carroute.model.registry import load_model
 
 
 @torch.inference_mode()
 def predict_drive(cfg, weights, frames):
     spec = TrajectorySpec()
-    model = RearTrajectory(cfg["sensor"], spec).restore(weights)
+    model = load_model(weights, cfg["sensor"], spec)
     stream = examples(frames, cfg["sensor"], spec)
     paths = {}
     errors = []
@@ -27,4 +27,5 @@ def predict_drive(cfg, weights, frames):
     if not errors:
         raise ValueError("行程没有完整的历史和未来窗口")
     err = np.concatenate(errors)
-    return dict(paths=paths, windows=len(err), ade_m=float(err.mean()), fde_m=float(err[:, -1].mean()))
+    return dict(paths=paths, windows=len(err), ade_m=float(err.mean()), fde_m=float(err[:, -1].mean()),
+                rmse_m=float(np.sqrt(np.mean(err**2))))

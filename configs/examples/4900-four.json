@@ -1,0 +1,79 @@
+{
+  "format": "carroute-trial-v1",
+  "profile": {
+    "name": "示例车 4900",
+    "mode": "four",
+    "dimensions": {
+      "length": 4.9,
+      "width": 1.9,
+      "height": 1.68,
+      "wheelbase": 2.9,
+      "front_track": 1.62,
+      "rear_track": 1.61,
+      "rear_overhang": 0.98
+    },
+    "steering": {
+      "FL": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      },
+      "FR": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      },
+      "RL": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      },
+      "RR": {
+        "min_deg": -20,
+        "max_deg": 25,
+        "rate_deg_s": 30
+      }
+    },
+    "scene": {
+      "inner_length": [
+        5.1,
+        5.6
+      ],
+      "exit_len": 10,
+      "speed": 1.5,
+      "cone_radius": 0.3,
+      "noise_std": 0.05,
+      "dropout": 0.08,
+      "start_jitter": 0.06,
+      "history_before_entry": 3,
+      "prediction_weight": 0.15,
+      "width": [
+        4.85,
+        5.1
+      ],
+      "spacing": 0.51,
+      "kind": "strict_corner_v1"
+    }
+  },
+  "trial": {
+    "settings": {
+      "seed": 377,
+      "batch_size": 16,
+      "learning_rate": 0.001,
+      "optimizer_name": "AdamW",
+      "objective": "mse",
+      "architecture": "rear_xy_v1"
+    },
+    "initialize_from": null,
+    "name": "四轮新车",
+    "epochs": 1,
+    "test": {
+      "mode": "offline",
+      "seed": 92000,
+      "pairs": 1
+    },
+    "first": 2000,
+    "count": 6,
+    "three_way": false
+  }
+}

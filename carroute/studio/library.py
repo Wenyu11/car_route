@@ -104,6 +104,9 @@ class Library:
             if all(self.hashes.get(k) == h for k, h in meta["members"].items()):
                 self.info[file.stem] = meta
                 self.versions[file.stem] = read(self.manifest(meta["digest"], file.stem))
+        # 历史两组清单只在读取时补空测试集，不改动原始文件和指纹。
+        for item in self.versions.values():
+            item.setdefault("holdout", [])
 
     def manifest(self, digest, version):
         return self.root / digest[:16] / "sets" / (version+".json")
@@ -139,14 +142,14 @@ class Library:
         self.meta = updated
 
     def save(self, manifest, name):
+        manifest = {"holdout": [], **manifest}
         train, valid = manifest["train"], manifest["validation"]
         if manifest["fingerprint"] != self.digest:
             raise ValueError("数据已变更，请刷新后再保存")
-        split_rows(self.drives, train, valid)
-        if set(map(layout_key, train)) & set(map(layout_key, valid)):
-            raise ValueError("同一场景的原始行程与补充示范不能跨训练和验证集")
+        holdout = manifest.get("holdout", [])
+        split_rows(self.drives, train, valid, holdout)
         if any(not self.summaries[k]["windows"] or self.meta.get(self.hashes[k], {}).get("archived")
-               for k in train+valid):
+               for k in train+valid+holdout):
             raise ValueError("已归档或无有效窗口的行程不可加入新版本")
         version = identifier()
         meta = dict(name=name.strip() or version, created=now(), digest=self.digest,

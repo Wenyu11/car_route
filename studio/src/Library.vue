@@ -74,7 +74,8 @@ const shown = computed(() =>
 const ready = computed(() => shown.value.filter((d) => d.windows && !d.archived).map((d) => d.key))
 const roles = (role) => Object.keys(split.value).filter((k) => split.value[k] === role)
 const train = computed(() => roles('train')),
-  valid = computed(() => roles('validation'))
+  valid = computed(() => roles('validation')),
+  holdout = computed(() => roles('holdout'))
 const ids = computed(() =>
   marked.value.length ? marked.value.filter((k) => ready.value.includes(k)) : ready.value,
 )
@@ -133,19 +134,23 @@ function setRole(keys, role) {
 function restore() {
   const v = state.value.versions[version.value]
   split.value = v
-    ? Object.fromEntries([...v.train.map((k) => [k, 'train']), ...v.validation.map((k) => [k, 'validation'])])
+    ? Object.fromEntries(
+        ['train', 'validation', 'holdout'].flatMap((role) => (v[role] || []).map((k) => [k, role])),
+      )
     : {}
 }
 restore()
 watch(version, (id) => {
   if (id) restore()
 })
-function autoSplit() {
+function autoSplit(threeWay) {
+  // 同一布局的左右镜像和补充示范进入同一分组，防止场景泄漏。
   const groups = [...new Set(ids.value.map((k) => k.split('@')[0]))]
-  if (groups.length < 2) return notify('至少需要两个不同场景')
-  const cut = Math.min(groups.length - 1, Math.max(1, Math.floor(0.8 * groups.length)))
-  for (const key of ids.value)
-    setRole([key], groups.indexOf(key.split('@')[0]) < cut ? 'train' : 'validation')
+  if (groups.length < (threeWay ? 3 : 2)) return notify('可用场景数少于分组数')
+  const end = groups.length - (threeWay ? Math.max(1, Math.floor(groups.length / 10)) : 0)
+  const cut = Math.min(end - 1, Math.floor(0.8 * groups.length))
+  const mapping = new Map(groups.map((k, i) => [k, i < cut ? 'train' : i < end ? 'validation' : 'holdout']))
+  for (const key of ids.value) setRole([key], mapping.get(key.split('@')[0]))
 }
 function open(type) {
   file.value = null
@@ -170,7 +175,7 @@ function submit() {
         data.value = {
           frames,
           vehicle: state.value.vehicle,
-          comparison: { model, ade: result.ade_m, fde: result.fde_m },
+          comparison: { model, ade: result.ade_m, fde: result.fde_m, rmse: result.rmse_m },
         }
       }
     } else if (kind === 'save') {
@@ -179,6 +184,7 @@ function submit() {
         name: name.value,
         train: train.value,
         validation: valid.value,
+        holdout: holdout.value,
       })
       await sync()
       version.value = result.id
@@ -325,6 +331,7 @@ const titles = {
               <option value="">未分组</option>
               <option value="train">训练</option>
               <option value="validation">验证</option>
+              <option value="holdout">测试</option>
             </select>
             <small v-else>{{ archived ? '已归档' : '只读' }}</small>
           </article>
@@ -336,11 +343,14 @@ const titles = {
         </div>
         <div class="bulk" v-if="!archived && !evaluation">
           <small>{{ marked.length ? '勾选行程' : '筛选结果' }}</small>
-          <button @click="autoSplit" :disabled="ids.length < 2">8:2 划分</button>
+          <button @click="autoSplit(true)" :disabled="ids.length < 3" title="训练、验证、测试">
+            8:1:1 划分</button
+          ><button @click="autoSplit(false)" :disabled="ids.length < 2">8:2 划分</button>
           <button
             v-for="[role, title] in [
               ['train', '训练'],
               ['validation', '验证'],
+              ['holdout', '测试'],
               ['', '移除'],
             ]"
             :key="role"
@@ -383,6 +393,7 @@ const titles = {
             <span>开环 · {{ modelName(data.comparison.model) }}</span>
             <b>ADE {{ data.comparison.ade.toFixed(4) }} m</b>
             <b>FDE {{ data.comparison.fde.toFixed(4) }} m</b>
+            <b>RMSE {{ data.comparison.rmse.toFixed(4) }} m</b>
             <button
               class="icon"
               aria-label="清除预测对比"
@@ -414,6 +425,8 @@ const titles = {
           >训练 <b>{{ train.length }}</b></span
         ><span
           >验证 <b>{{ valid.length }}</b></span
+        ><span
+          >测试 <b>{{ holdout.length }}</b></span
         >
         <button
           class="icon"
@@ -481,7 +494,10 @@ const titles = {
         </p>
         <template v-if="modal === 'save'"
           ><label>版本名称<input v-model="name" maxlength="60" placeholder="例如 短入口基线 V1" /></label>
-          <p>{{ train.length }} 条训练 · {{ valid.length }} 条验证。保存后可在训练任务中复用。</p></template
+          <p>
+            {{ train.length }} 条训练 · {{ valid.length }} 条验证 ·
+            {{ holdout.length }} 条测试。验证集每轮评估，测试集只评估最终权重。
+          </p></template
         >
         <p v-if="modal === 'rebuild'">
           按当前评估布局与初始位姿重新运行专家控制器。仅将成功的示范加入仿真库。训练使用后，后续独立评估需更换种子。

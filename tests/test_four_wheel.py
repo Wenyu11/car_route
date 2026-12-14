@@ -33,6 +33,21 @@ def test_wheel_geometry():
         car.check(Twist(np.nan, 0))
 
 
+def test_front_only_axle_and_asymmetric_limits():
+    cfg = config()["vehicle"]
+    cfg.update(front_only=True, steering={k: cfg["steering"][k] for k in ("FL", "FR")})
+    car = FourWheelSteering.from_config(cfg)
+    for sign, maximum in [(1, 25.), (-1, 20.)]:
+        state = car.lock(sign)
+        radius = 3.4/math.tan(math.radians(maximum)) + 1.736/2
+        np.testing.assert_allclose(state, (sign/radius, 0.), atol=1e-12)
+        _, ramp, _ = car.step([0, 0, 0], Twist(), state, 1.5, .1)
+        assert car.angles(ramp)[2:] == (0., 0.)
+        assert abs(max(map(abs, car.angles(ramp))) - 3.) < 1e-8
+    with np.testing.assert_raises(ValueError):
+        car.check(Twist(0, .01))
+
+
 def test_individual_slew_and_reversal():
     cfg = config()["vehicle"]
     cfg["steering"]["RR"].update(max_deg=17., rate_deg_s=8.)

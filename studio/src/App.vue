@@ -11,12 +11,30 @@ import {
   RefreshCw,
   CarFront,
   Activity,
+  SlidersHorizontal,
 } from '@lucide/vue'
+import Profiles from './Profiles.vue'
 import Library from './Library.vue'
 import Experiments from './Experiments.vue'
-import { state, page, navigate, sync, act, job, running, message, error, labels, api } from './workspace'
+import {
+  state,
+  page,
+  navigate,
+  sync,
+  act,
+  job,
+  running,
+  message,
+  error,
+  pending,
+  api,
+  profile,
+  modeName,
+  switchProfile,
+} from './workspace'
 const pages = [
   ['library', '数据管理', Database],
+  ['profiles', '车型与场景', SlidersHorizontal],
   ['train', '训练任务', FlaskConical],
   ['models', '模型库', Boxes],
   ['evaluate', '闭环评估', ChartNoAxesCombined],
@@ -26,7 +44,7 @@ const stage = computed(() => (job.value.stage === 'train' ? '训练' : '评估')
 const amount = computed(() =>
   job.value.stage === 'train'
     ? [job.value.epoch, job.value.epochs]
-    : [job.value.completed, job.value.test?.pairs * 2],
+    : [job.value.completed, job.value.planned || job.value.test?.pairs * 2],
 )
 let timer
 onMounted(async () => {
@@ -61,7 +79,7 @@ function stop() {
       <div class="environment">
         <small>当前车辆</small>
         <strong><CarFront /> {{ Math.round(state.vehicle.length * 1000) }} mm</strong>
-        <div>{{ state.vehicle.steering ? '四轮独立转向' : '前轮转向' }} · 10 Hz</div>
+        <div>{{ modeName[profile.mode] }} · 10 Hz</div>
         <hr />
         <span><ShieldCheck />仅本机访问</span>
       </div>
@@ -72,6 +90,15 @@ function stop() {
           >模型工作台 <ChevronRight /> <b>{{ heading }}</b></span
         >
         <div class="row">
+          <select
+            class="profile-switch"
+            aria-label="当前车型方案"
+            :value="state.profile"
+            :disabled="running || pending"
+            @change="switchProfile($event.target.value, page)"
+          >
+            <option v-for="p in state.profiles" :value="p.id" :key="p.id">{{ p.name }}</option>
+          </select>
           <button
             class="plain"
             v-if="running"
@@ -90,12 +117,14 @@ function stop() {
       </header>
       <main>
         <Library v-show="page === 'library'" />
-        <Experiments v-show="page !== 'library'" />
+        <Profiles v-if="page === 'profiles'" />
+        <Experiments v-show="page !== 'library' && page !== 'profiles'" />
       </main>
     </div>
   </div>
   <div v-else class="loading">
-    {{ error || '正在加载本机工作区…' }}<button v-if="error" @click="act(sync)">重试</button>
+    {{ error || '正在加载本机工作区…' }}<button v-if="error" @click="act(sync)">重试</button
+    ><a v-if="error" href="/">启动配置</a>
   </div>
   <div v-if="state && (error || message)" class="toast" role="status" :class="{ bad: error }">
     {{ error || message

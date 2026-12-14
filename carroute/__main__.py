@@ -8,6 +8,7 @@ import torch
 from carroute.common.config import load_config
 from carroute.data.drives import load_drives, train_selected, fingerprint
 from carroute.eval.report import evaluate
+from carroute.model.registry import DEFAULT_MODEL, MODELS
 
 
 def main(argv=None):
@@ -23,6 +24,8 @@ def main(argv=None):
             p.add_argument("--epochs", type=int, default=7)
             if command == "train":
                 p.add_argument("--selection", type=Path)
+                p.add_argument("--three-way", action="store_true", help="Reserve a separate test split")
+                p.add_argument("--architecture", choices=tuple(MODELS), default=DEFAULT_MODEL)
             else:
                 p.add_argument("--report", type=Path, action="append", default=[])
                 p.add_argument("--port", type=int, default=8765)
@@ -57,15 +60,25 @@ def main(argv=None):
             return serve(cfg, drives, args.out or Path("artifacts/studio-dr"), args.epochs, args.port, args.report,
                          carla_port=args.carla_port)
         if args.selection:
+            if args.three_way:
+                parser.error("The selection manifest already defines its own split")
             selection = json.loads(args.selection.read_text(encoding="utf8"))
         elif args.real:
             parser.error("Use studio to split real drives and supply --selection")
         else:
             keys = list(drives)
             cut = int(.8*len(keys))
-            selection = dict(fingerprint=fingerprint(drives), train=keys[:cut], validation=keys[cut:])
+            end = len(keys)
+            if args.three_way:
+                if len(keys) < 3:
+                    parser.error("--three-way needs at least three simulated drives")
+                cut = min(cut, len(keys)-2)
+                end -= max(1, len(keys)//10)
+            selection = dict(fingerprint=fingerprint(drives), train=keys[:cut],
+                             validation=keys[cut:end], holdout=keys[end:])
         metrics = train_selected(cfg, drives, selection, args.out or "artifacts/dr", args.epochs,
-                                 lambda e, loss: print(e, loss, flush=True))
+                                 lambda e, loss: print(e, loss, flush=True),
+                                 settings={"architecture": args.architecture})
         print(json.dumps(metrics, indent=2))
         return
 

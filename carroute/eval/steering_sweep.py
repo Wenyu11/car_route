@@ -9,7 +9,7 @@ import torch
 from carroute.common.config import load_config
 from carroute.data.trajectory import TrajectorySpec
 from carroute.eval.four_wheel import run_four_wheel
-from carroute.model.trajectory import RearTrajectory
+from carroute.model.registry import load_model
 
 
 def main():
@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     torch.set_num_threads(1)
     cfg = load_config("configs/four_wheel.yaml")
-    net = RearTrajectory(cfg["sensor"], TrajectorySpec()).restore(args.weights)
+    net = load_model(args.weights, cfg["sensor"], TrajectorySpec())
     sc = cfg["scenario"]
     lengths, halves = sc["inner_length"], sc["half_width"]
     args.out.parent.mkdir(exist_ok=True, parents=True)
