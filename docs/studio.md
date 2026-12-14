@@ -14,6 +14,8 @@ npm.cmd --prefix studio run build
 
 打开 [本机工作台](http://127.0.0.1:8765/)。默认展示 60 个合成行程。可用以下命令替换启动命令，显式加入真实数据或仿真报告。真实数据示例中的路径需要替换为内部受控位置。可多次提供 `--real` 或 `--report`。只指定 `--real` 时默认不加载合成行程。
 
+仓库已有 [5380 mm 车型的两组闭环报告](../reports/carla-0.9.16/README.md)，可直接回放 120 次测试，无需启动 CARLA。
+
 ~~~powershell
 & $py -m carroute studio --real E:\controlled\frames.jsonl --out E:\controlled\review --sim 60
 & $py -m carroute studio --report artifacts/corner.json

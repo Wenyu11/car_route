@@ -1,6 +1,6 @@
 # CarRoute · 锥桶与后轴轨迹预测
 
-[实车数据接入](docs/real-data.md) · [轨迹工作台](docs/studio.md) · [维护与评估](docs/maintenance.md)
+[实车数据接入](docs/real-data.md) · [轨迹工作台](docs/studio.md) · [维护与评估](docs/maintenance.md) · [5380 mm 车型复测与回放](reports/carla-0.9.16/README.md)
 
 每帧输入同一 DR 平面坐标系中的无序锥桶中心和自车后轴位姿。按 10 Hz 采样，用过去及当前共 4 帧预测未来 2 秒的 20 个后轴位置。监督来自后续 DR 位姿，无需 CAN 转向信号。模型不连接实车执行器。
 
@@ -32,7 +32,7 @@ $py = ".\.venv-carla916\Scripts\python.exe"
 
 默认沿用当前世界。指定地图只做校验。程序创建、回读和清理本次锥桶，按后轴运动学推进车身，按车身矩形判碰。加 `--watch` 在 CARLA 中跟看等尺寸线框。车身运动由本地几何模型计算，不含原生整车动力学、轮胎、悬架或真实感知器。每帧检测从 CARLA 锥桶位置模拟，使用逻辑采样时间。只通过仿真无法证明实车通过率。
 
-默认几何为虚构示例。用 `--vehicle 路径` 传入独立的本地车型文件，见[车型字段与验收定义](docs/maintenance.md)。不要将私有尺寸写入公共配置。
+默认几何为虚构示例。复测已发布的 [5380 mm 车型](configs/vehicles/vehicle_5380.yaml)时，给评估命令加上 `--vehicle configs/vehicles/vehicle_5380.yaml`。同一批 30 组镜像布局中，中心起步加对齐及跟踪调整通过 60/60，中心起步直接跟踪通过 18/60。详见[完整条件和逐帧报告](reports/carla-0.9.16/README.md)。其他未授权公开的车型请使用仓库外的本地文件，见[车型字段与验收定义](docs/maintenance.md)。
 
 ## 从头训练
 
