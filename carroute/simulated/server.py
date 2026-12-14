@@ -1,165 +1,98 @@
-"""CARLA 世界装配：连接、同步模式、生成 ego 车 / 锥桶 / 碰撞传感器。
-
-未安装 CARLA 时 import 会失败——这是预期，装好 CARLA 0.9.15 后再使用。
-"""
-import time
+"""CARLA hosts the physical cone actors. Motion and clearance use measured geometry."""
+import math
 
 import carla
 import numpy as np
 
-from carroute.simulated.carla_backend import world_to_carla, yaw_to_carla_deg
-
-CONE_BPS = [
-    "static.prop.trafficcone01",
-    "static.prop.trafficcone02",
-    "static.prop.trafficcone",
-]
+from carroute.simulated.placement import map_name, placement
 
 
-class CarlaWorld:
-    def __init__(self, host="127.0.0.1", port=2000, timeout=20.0,
-                 town="Town04", dt=0.1, ready_timeout=300.0, use_sync=False):
+class Scene:
+    def __init__(self, cfg, host, port, town, watch=False):
         self.client = carla.Client(host, port)
-        self.client.set_timeout(timeout)
-        # 默认地图已在 DefaultEngine.ini 设为 Town04；load_world 在 0.9.15 有
-        # 空 RuntimeError bug 且会触发世界重载，故改用 get_world 轮询等待就绪。
-        self.world = self._get_world_ready(town, ready_timeout)
-        self.dt = dt
-        self.synchronous = False
-        # 0.9.15 cp39 客户端 apply_settings 会抛空 RuntimeError 并触发世界重载
-        # （actors 归零、~20s 才恢复），因此默认纯异步模式，绝不调用 apply_settings。
-        if use_sync:
-            try:
-                settings = self.world.get_settings()
-                settings.synchronous_mode = True
-                settings.fixed_delta_seconds = dt
-                self.world.apply_settings(settings)
-                self.synchronous = True
-            except Exception as e:  # noqa: BLE001 - cp39 wheel apply_settings 空 RuntimeError
-                print(f"[server] apply_settings 失败，退回异步模式: {e!r}")
-        self.bplib = self.world.get_blueprint_library()
+        self.client.set_timeout(15.)
+        client, server = self.client.get_client_version(), self.client.get_server_version()
+        if (client, server) != ("0.9.16", "0.9.16"):
+            raise RuntimeError(f"Expected 0.9.16, client={client} server={server}")
+        self.world = self.client.get_world()
+        road = self.world.get_map()
+        settings = dict(cfg["carla"])
+        if town:
+            settings["town"] = town
+        origin, source = placement(road, settings, cfg["scenario"], carla.Location)
+        self.info = dict(client=client, server=server, town=map_name(road.name),
+                         synchronous=self.world.get_settings().synchronous_mode,
+                         origin=origin, source=source)
+        self.watch = watch
+        self.previous_camera = None
         self.actors = []
-        self.vehicle = None
-        self.cones = []
-        self.collision = None
-        self.collision_flag = False
-        self.camera = None
-        self.latest_frame = None
+        self.angle = math.radians(origin["yaw"])
+        c, s = math.cos(self.angle), math.sin(self.angle)
+        self.axes = np.array([[c, -s], [-s, -c]])
+        self.corner = np.array([origin["x"], -origin["y"]]) + self.axes[0]*cfg["scenario"]["entry_len"]
+        self.z = origin["z"]
 
-    def _get_world_ready(self, town, ready_timeout):
-        """get_world() 在世界就绪前会抛空 RuntimeError；轮询直到返回含 actor 的世界。"""
-        deadline = time.time() + ready_timeout
-        last_err = None
-        while time.time() < deadline:
-            try:
-                world = self.client.get_world()
-                if world is not None:
-                    actors = world.get_actors()
-                    if len(actors) > 0:
-                        return world
-            except Exception as e:  # noqa: BLE001 - CARLA 抛空 RuntimeError
-                last_err = e
-            time.sleep(2.0)
-        raise RuntimeError(f"CARLA 世界未就绪 (town={town}): {last_err}")
+    def clear(self):
+        if self.actors:
+            results = self.client.apply_batch_sync([carla.command.DestroyActor(i) for i in self.actors], False)
+            self.actors = [i for i, r in zip(self.actors, results) if r.error]
+            if self.actors:
+                raise RuntimeError(f"Failed to remove {len(self.actors)} cone actors")
 
-    def spawn_vehicle(self, x, y, z=0.3, yaw=0.0, blueprint="vehicle.tesla.model3"):
-        bp = self.bplib.find(blueprint)
-        bp.set_attribute("role_name", "hero")
-        loc = carla.Location(*world_to_carla(x, y, z))
-        rot = carla.Rotation(pitch=0.0, yaw=yaw_to_carla_deg(yaw), roll=0.0)
-        self.vehicle = self.world.spawn_actor(bp, carla.Transform(loc, rot))
-        self.actors.append(self.vehicle)
-        return self.vehicle
+    def close(self):
+        try:
+            self.clear()
+        finally:
+            if self.previous_camera is not None:
+                self.world.get_spectator().set_transform(self.previous_camera)
 
-    def spawn_cones(self, points):
-        bp = self._find_cone_bp()
-        for (x, y) in points:
-            loc = carla.Location(*world_to_carla(x, y, 0.0))
-            cone = self.world.spawn_actor(bp, carla.Transform(loc, carla.Rotation()))
-            self.actors.append(cone)
-            self.cones.append(cone)
-        return self.cones
-
-    def _find_cone_bp(self):
-        for name in CONE_BPS:
-            try:
-                return self.bplib.find(name)
-            except IndexError:
-                continue
-        raise RuntimeError("未找到锥桶蓝图: " + ", ".join(CONE_BPS))
-
-    def attach_collision(self):
-        bp = self.bplib.find("sensor.other.collision")
-        self.collision = self.world.spawn_actor(
-            bp, carla.Transform(), attach_to=self.vehicle
-        )
-        self.actors.append(self.collision)
-        self.collision_flag = False
-        self.collision.listen(self._on_collision)
-
-    def _on_collision(self, event):
-        self.collision_flag = True
-
-    def attach_topdown_camera(self, height=12.0, pitch=-90.0, fov=90.0,
-                              image_size=(640, 640)):
-        """在 ego 车正上方挂俯视 RGB 相机，实时把最新帧存到 self.latest_frame。
-
-        pitch=-90 表示镜头竖直朝下（纯俯视/鸟瞰）；height 为相对车顶的相机高度。
-        相机随车前进/转向移动，帧为真实路面渲染（含道路标线、锥桶、车辆）。
-        """
-        bp = self.bplib.find("sensor.camera.rgb")
-        bp.set_attribute("image_size_x", str(int(image_size[0])))
-        bp.set_attribute("image_size_y", str(int(image_size[1])))
-        bp.set_attribute("fov", str(float(fov)))
-        cam_tf = carla.Transform(
-            carla.Location(z=float(height)),
-            carla.Rotation(pitch=float(pitch), yaw=0.0, roll=0.0),
-        )
-        self.camera = self.world.spawn_actor(bp, cam_tf, attach_to=self.vehicle)
-        self.actors.append(self.camera)
-        self.latest_frame = None
-        self.camera.listen(self._on_camera_image)
-        return self.camera
-
-    def _on_camera_image(self, image):
-        arr = np.frombuffer(image.raw_data, dtype=np.uint8)
-        arr = arr.reshape((image.height, image.width, 4))
-        # CARLA RGB 相机的 raw_data 是 BGRA，取 R/G/B 通道反转为 RGB 存盘。
-        self.latest_frame = arr[:, :, [2, 1, 0]].copy()
-
-    def tick(self):
-        if self.synchronous:
-            self.world.tick()
+    def place(self, points):
+        self.clear()
+        if self.info["synchronous"]:
+            raise RuntimeError("Use an idle asynchronous CARLA instance")
+        if self.watch and self.previous_camera is None:
+            camera = self.world.get_spectator()
+            self.previous_camera = camera.get_transform()
+            center = self.corner - 3.5*self.axes[0]
+            camera.set_transform(carla.Transform(
+                carla.Location(*center, self.z+24.), carla.Rotation(pitch=-90.)))
+        target = points @ self.axes + self.corner
+        bp = self.world.get_blueprint_library().find("static.prop.trafficcone01")
+        jobs = [carla.command.SpawnActor(bp, carla.Transform(carla.Location(x, y, self.z)))
+                for x, y in target]
+        result = self.client.apply_batch_sync(jobs, False)
+        self.actors = [r.actor_id for r in result if not r.error]
+        if len(self.actors) != len(points):
+            raise RuntimeError("Cone placement failed. Check for occupied or uneven ground.")
+        for _ in range(10):
+            frame = self.world.wait_for_tick(5.)
+            actors = [frame.find(i) for i in self.actors]
+            if all(actors):
+                break
         else:
-            # 异步模式：等待下一帧推进物理；0.9.15 cp39 客户端 wait_for_tick
-            # 偶发空 RuntimeError，失败时退回真实时间 sleep 一帧。
-            try:
-                self.world.wait_for_tick()
-            except Exception:
-                time.sleep(self.dt)
+            raise RuntimeError("Missing CARLA actors")
+        self.target = target
+        return self.observe()
 
-    def clear_actors(self):
-        """清理本集生成的所有 actor（车辆/锥桶/碰撞传感器），保留 world 连接。"""
-        for a in self.actors:
-            try:
-                if a.is_alive:
-                    a.destroy()
-            except Exception:  # noqa: BLE001 - 已销毁的 actor 再 destroy 会抛空 RuntimeError
-                pass
-        self.actors = []
-        self.vehicle = None
-        self.cones = []
-        self.collision = None
-        self.collision_flag = False
-        self.camera = None
-        self.latest_frame = None
+    def observe(self):
+        frame = self.world.get_snapshot()
+        actors = [frame.find(i) for i in self.actors]
+        if not all(actors):
+            raise RuntimeError("A cone disappeared during the episode")
+        locs = [a.get_transform().location for a in actors]
+        measured = np.array([(p.x, p.y) for p in locs])
+        if np.linalg.norm(measured-self.target, axis=1).max() > .02:
+            raise RuntimeError("Cone positions differ from requested layout")
+        return (measured - self.corner) @ self.axes.T
 
-    def destroy(self):
-        self.clear_actors()
-        if self.synchronous:
-            try:
-                settings = self.world.get_settings()
-                settings.synchronous_mode = False
-                self.world.apply_settings(settings)
-            except Exception:  # noqa: BLE001 - 异步模式下 apply_settings 会抛空 RuntimeError
-                pass
+    def draw(self, pose, vehicle):
+        # A debug outline avoids substituting a different CARLA chassis.
+        if not self.watch:
+            return
+        xy = pose[:2] + vehicle.offset*np.array([math.cos(pose[2]), math.sin(pose[2])])
+        x, y = xy @ self.axes + self.corner
+        box = carla.BoundingBox(carla.Location(x, y, self.z+vehicle.height/2),
+                                carla.Vector3D(vehicle.length/2, vehicle.width/2, vehicle.height/2))
+        self.world.debug.draw_box(box, carla.Rotation(yaw=-math.degrees(self.angle+pose[2])),
+                                  thickness=.04, color=carla.Color(0, 210, 170), life_time=.12)
+        self.world.wait_for_tick(5.)

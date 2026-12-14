@@ -1,76 +1,65 @@
-"""车型参数注册表：运动学尺寸 + CARLA 蓝图。
+"""Low-speed Ackermann geometry. Pose reference is always the rear axle centre."""
+from dataclasses import dataclass, astuple
+import math
 
-不同车型差异：
-  - 运动学：wheelbase（轴距）、max_steer_angle（最大前轮转角）、half_width（半宽）、max_accel
-  - 尺寸：length（车长）、rear_axle_offset（原点至后轴距离），单位为米
-  - CARLA：carla_blueprint（蓝图名）、spawn_z（出生高度）
+import numpy as np
 
-The vehicle section can override a preset, or define all fields for a new type.
-The generic route environments still honour historical env.* overrides.
-"""
-from dataclasses import dataclass, replace
+from carroute.common.geometry import to_ego_frame
 
 
 @dataclass(frozen=True)
-class VehicleSpec:
-    name: str
-    wheelbase: float          # 轴距 (m)
-    max_steer_angle: float    # 最大前轮转角 (rad)
-    half_width: float         # 半宽 (m)，碰撞判定用
-    length: float             # 车长 (m)
-    max_accel: float          # 最大纵向加速度 (m/s^2)，运动学后端用
-    carla_blueprint: str      # CARLA 蓝图名
-    spawn_z: float = 0.3      # CARLA 出生高度 (m)
-    rear_axle_offset: float = 0.0
+class Vehicle:
+    length: float
+    width: float
+    height: float
+    wheelbase: float
+    front_track: float
+    rear_track: float
+    rear_overhang: float
+    inner_steer_deg: float
 
+    def __post_init__(self):
+        if not all(math.isfinite(x) and x > 0 for x in astuple(self)):
+            raise ValueError("Vehicle dimensions and angles must be finite and positive")
+        if (self.wheelbase + self.rear_overhang >= self.length or
+                max(self.front_track, self.rear_track) > self.width or self.inner_steer_deg >= 90):
+            raise ValueError("Inconsistent overhang, track or steering angle")
 
-VEHICLE_REGISTRY = {
-    # 默认车型：与既有仿真/实车标定一致（wheelbase 2.5 / max_steer 0.6 / half_width 0.9）
-    "model3": VehicleSpec(
-        name="model3",
-        wheelbase=2.5,
-        max_steer_angle=0.6,
-        half_width=0.9,
-        length=4.7,
-        max_accel=2.0,
-        carla_blueprint="vehicle.tesla.model3",
-        spawn_z=0.3,
-    ),
-    "audi_a2": VehicleSpec(
-        name="audi_a2",
-        wheelbase=2.6,
-        max_steer_angle=0.65,
-        half_width=0.9,
-        length=4.8,
-        max_accel=2.5,
-        carla_blueprint="vehicle.audi.a2",
-        spawn_z=0.3,
-    ),
-}
+    @property
+    def offset(self):
+        return self.length/2 - self.rear_overhang
 
+    @property
+    def max_curvature(self):
+        return 1 / (self.wheelbase / math.tan(math.radians(self.inner_steer_deg)) + self.front_track/2)
 
-def get_vehicle(name):
-    """按名取车型；未知名抛 KeyError 并列出可用车型。"""
-    try:
-        return VEHICLE_REGISTRY[name]
-    except KeyError:
-        raise KeyError(
-            f"未注册车型 '{name}'，可用: {sorted(VEHICLE_REGISTRY)}"
-        ) from None
+    def wheels(self):
+        return np.array([[x, side*track/2] for x, track in
+                         ((self.wheelbase, self.front_track), (0., self.rear_track))
+                         for side in (-1, 1)])
 
+    def gaps(self, cones, pose, radius):
+        pts = to_ego_frame(cones, pose[:2], pose[2])
+        outside = np.maximum(abs(pts - [self.offset, 0.]) - [self.length/2, self.width/2], 0.)
+        wheel = pts[:, None, :] - self.wheels()
+        return (float(np.linalg.norm(outside, axis=1).min() - radius),
+                float(np.linalg.norm(wheel, axis=2).min() - radius))
 
-def vehicle_from_config(config):
-    """从 config 的 vehicle.type 取车型（默认 model3）。"""
-    settings = dict(config.get("vehicle", {}))
-    name = settings.pop("type", "model3")
-    try:
-        if name in VEHICLE_REGISTRY:
-            vehicle = replace(get_vehicle(name), **settings)
-        else:
-            vehicle = VehicleSpec(name=name, **settings)
-    except TypeError as exc:
-        raise ValueError(f"Invalid vehicle profile {name!r}: {exc}") from exc
-    dimensions = (vehicle.wheelbase, vehicle.half_width, vehicle.length, vehicle.max_steer_angle)
-    if not all(value > 0 for value in dimensions):
-        raise ValueError("Vehicle dimensions and max steering angle must be positive")
-    return vehicle
+    def step(self, pose, curvature, distance, cones, radius):
+        k = float(np.clip(curvature, -self.max_curvature, self.max_curvature))
+        x, y, heading = pose
+        gap = wheel_gap = math.inf
+        # Limit travel per sample, including rotational motion of the far front corner.
+        sweep = distance*(1 + abs(k)*math.hypot(self.length-self.rear_overhang, self.width/2))
+        count = max(1, math.ceil(sweep / .02))
+        for index in range(1, count+1):
+            ds = distance*index/count
+            half = ds*k/2
+            chord = ds*math.sin(half)/half if half else ds
+            next_pose = np.array([x+chord*math.cos(heading+half), y+chord*math.sin(heading+half),
+                                  heading+2*half])
+            body, wheels = self.gaps(cones, next_pose, radius)
+            gap, wheel_gap = min(gap, body), min(wheel_gap, wheels)
+            if gap <= 0:
+                break
+        return next_pose, gap, wheel_gap

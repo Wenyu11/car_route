@@ -1,70 +1,36 @@
-"""Optional API integration tests. Run with python -m unittest tests.test_studio_api."""
+"""Run after building studio/dist and installing requirements-studio.txt."""
 import json
-import time
-import unittest
+from pathlib import Path
 from tempfile import TemporaryDirectory
+import unittest
 
 from fastapi.testclient import TestClient
 
 from carroute.common.config import load_config
+from carroute.data.drives import load_drives
+from carroute.scenarios.corner import synthetic
 from carroute.studio.server import create_app
-from carroute.studio.workspace import Workspace
 
 
-class StudioTests(unittest.TestCase):
-    def setUp(self):
-        cfg = load_config("configs/square.yaml")
-        cfg["square"].update(demos=8, epochs=1, ppo_steps=16)
-        cfg["square"]["ppo"].update(n_steps=16, n_epochs=1, batch_size=8)
-        self.directory = TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.ws = Workspace(cfg, self.directory.name)
-        self.client = TestClient(create_app(self.ws, dist=None), base_url="http://127.0.0.1:8765")
-        self.addCleanup(self.client.close)
-        self.addCleanup(lambda: self.ws.stop(self.ws.active))
-        self.headers = {"X-CarRoute": "studio"}
-
-    def post(self, path, **kwargs):
-        return self.client.post("/api/" + path, headers=self.headers, json=kwargs)
-
+class LocalReview(unittest.TestCase):
     def test_review(self):
-        self.assertEqual(len(self.client.get("/api/episodes/demos").json()), 8)
-        self.assertEqual(self.client.get("/api/episodes/invalid-ppo").status_code, 404)
-        self.assertEqual(self.client.post("/api/sets", json={}).status_code, 403)
-        response = self.client.get("/api/state", headers={"Origin": "https://unrelated.example"})
-        self.assertEqual(response.status_code, 403)
-        label = dict(seed=31415, mark="exclude", note="test")
-        self.assertEqual(self.post("labels", source="wrong", **label).status_code, 400)
-        self.assertEqual(self.post("labels", source=self.ws.source, **label).status_code, 200)
-        for seeds in ([], [31415], [41415], [70000]):
-            response = self.post("sets", source=self.ws.source, name="set", seeds=seeds)
-            self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.post("train/unknown").status_code, 400)
-
-    def test_training_job(self):
-        version = self.post("sets", source=self.ws.source, name="run", seeds=[31421, 31416]).json()
-        path = "train/" + version["id"]
-        job = self.post(path).json()
-        self.assertEqual(self.post(path).status_code, 400)
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline:
-            state, = self.client.get("/api/jobs").json()
-            if state["phase"] in ("done", "failed"):
-                break
-            time.sleep(.5)
-        self.assertEqual(state["phase"], "done")
-        out = self.ws.runs / job["id"]
-        metrics = json.loads((out / "training.json").read_text(encoding="utf8"))
-        self.assertEqual(metrics["selection"]["seeds"], [31416, 31421])
-        self.assertEqual(metrics["samples"], version["samples"])
-        rows = self.client.get("/api/episodes/" + job["id"] + "-ppo").json()
-        self.assertEqual(len(rows), 64)
-        self.assertEqual(sum(r["success"] for r in rows), metrics["ppo_success"])
-        self.assertTrue(all(r["targets"] is None and r["seed"] >= 41415 for r in rows))
-
-    def test_stop(self):
-        version = self.ws.save("stop", [31416])
-        job = self.post("train/" + version["id"]).json()
-        state, = self.post("stop/" + job["id"]).json()
-        self.assertEqual(state["phase"], "stopped")
-        self.assertEqual(self.client.get("/api/episodes/" + job["id"] + "-bc").status_code, 404)
+        cfg = load_config()
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sample = root / "dummy.jsonl"
+            rows = list(synthetic(cfg["scenario"], 1000))
+            sample.write_text("\n".join(json.dumps(r) for r in rows))
+            drives = load_drives(cfg, [sample], 2)
+            app = create_app(cfg, drives, root, epochs=1)
+            with TestClient(app, base_url="http://127.0.0.1") as client:
+                state = client.get("/api/state").json()
+                self.assertEqual([r["source"] for r in state["drives"]], ["sim", "sim", "real"])
+                self.assertEqual(client.get("/api/drive?key=real/1000").json()["frames"], rows)
+                split = dict(fingerprint=state["fingerprint"], train=["sim/1001"], validation=["real/1000"])
+                headers = {"X-CarRoute": "studio"}
+                self.assertEqual(client.post("/api/sets", json=split).status_code, 403)
+                wrong = dict(split, validation=split["train"])
+                self.assertEqual(client.post("/api/sets", json=wrong, headers=headers).status_code, 400)
+                saved = client.post("/api/sets", json=split, headers=headers).json()["id"]
+                self.assertEqual(client.get("/api/state").json()["versions"][saved], split)
+                self.assertEqual(client.get("/dummy.jsonl").status_code, 404)

@@ -1,5 +1,0 @@
-include: [../square.yaml]
-scenario:
-  layout_ranges:
-    corridor_half_width: [2.4, 2.4]
-    cone_spacing: [0.95, 1.0]

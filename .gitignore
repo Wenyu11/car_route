@@ -3,20 +3,23 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.venv-carla916/
 studio/node_modules/
 studio/dist/
 
 # ---- CARLA 引擎（数 GB，第三方资源，含许可，不上传）----
-carla_0.9.15/
+carla_*/
 
 # ---- 产物（模型/图表/日志，大二进制，不入库）----
 artifacts/
 local_docs/
 
-# ---- 数据（大数据集不入库；结构见 data/README.md）----
-data/raw/
-data/processed/
-data/manifest.json
+# ---- Local data and machine-specific profiles ----
+/data/
+*.jsonl
+*.local.yaml
+*.npz
+!checkpoints/dr/trajectory.npz
 
 # ---- 临时 / 草稿 ----
 .tmp*/

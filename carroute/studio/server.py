@@ -1,50 +1,31 @@
-"""Serve the local Vue build and a narrowly scoped API, never the project tree."""
-import argparse
-from contextlib import asynccontextmanager
-from functools import lru_cache
+"""Local-only DR drive selection and training."""
+import json
 from pathlib import Path
-from threading import Lock
-from typing import Literal
+from threading import Lock, Thread
+from uuid import uuid4
 
-import torch
-import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+import uvicorn
 
-from carroute.common.config import load_config
-from carroute.studio.traces import carla_traces, validation
-from carroute.studio.workspace import Workspace
+from carroute.data.drives import fingerprint, split_rows, train_selected
+from carroute.data.trajectory import TrajectorySpec, examples
 
-ROOT = Path(__file__).resolve().parents[2]
-DIST = ROOT / "studio/dist"
-
-
-class Annotation(BaseModel):
-    source: str
-    seed: StrictInt
-    mark: Literal["keep", "review", "exclude", "none"]
-    note: str = Field(max_length=240)
+DIST = Path(__file__).resolve().parents[2] / "studio/dist"
 
 
 class Selection(BaseModel):
-    source: str
-    name: str = Field(max_length=64)
-    seeds: list[StrictInt] = Field(max_length=10000)
+    fingerprint: str
+    train: list[str]
+    validation: list[str]
 
 
-def create_app(ws, reports=(), dist=DIST):
-    @asynccontextmanager
-    async def lifespan(app):
-        yield
-        ws.stop(ws.active)
-
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+def create_app(config, drives, root, epochs, reports=()):
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
-    archives = {f"carla-{i}": carla_traces(ws.config, p) for i, p in enumerate(reports)}
-    model_lock = Lock()
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
@@ -63,75 +44,77 @@ def create_app(ws, reports=(), dist=DIST):
     async def invalid(request, exc):
         return JSONResponse({"detail": str(exc)}, 400)
 
+    digest = fingerprint(drives)
+    sets = root / digest[:16] / "sets"
+    sets.mkdir(parents=True, exist_ok=True)
+    summaries = []
+    playback = {}
+    for key, frames in drives.items():
+        count = sum(1 for _ in examples(frames, config["sensor"], TrajectorySpec()))
+        summaries.append(dict(key=key, frames=len(frames), windows=count, source=key.split("/")[0]))
+    for idx, report in enumerate(reports):
+        data = json.loads(report.read_text(encoding="utf8"))
+        for i, ep in enumerate(data["episodes"]):
+            key = f"eval/{idx+1}/{i+1}"
+            playback[key] = dict(ep, vehicle=data["vehicle"], radius=data["scenario"]["cone_radius"],
+                                 start=data.get("start"), site=data.get("site"))
+            summaries.append(dict(key=key, frames=len(ep["frames"]), windows=0, source="eval",
+                                  reason=ep["reason"]))
+    usable = {r["key"] for r in summaries if r["windows"]}
+    job = dict(status="idle", epochs=epochs)
+    lock = Lock()
+
+    def versions():
+        return {p.stem: json.loads(p.read_text(encoding="utf8")) for p in sorted(sets.glob("*.json"))}
+
     @app.get("/api/state")
     def state():
-        return dict(source=ws.source, labels=ws.labels, versions=ws.versions(),
-                    reports={f"carla-{i}": p.name for i, p in enumerate(reports)},
-                    folder=ws.root.as_posix(), jobs=ws.jobs(),
-                    epochs=ws.config["square"]["epochs"], steps=ws.config["square"]["ppo_steps"])
+        return dict(fingerprint=digest, drives=summaries, versions=versions(), job=job.copy())
 
-    @lru_cache(maxsize=6)
-    def validate(folder, stage):
-        return validation(ws.config, folder / (stage + ".npz"))
-
-    @app.get("/api/episodes/{source}")
-    def episodes(source: str):
-        if source == "demos":
-            return ws.rows
-        if source in archives:
-            return archives[source]
-        run, _, stage = source.partition("-")
-        if stage not in ("bc", "ppo"):
+    @app.get("/api/drive")
+    def one(key: str):
+        if key in playback:
+            return playback[key]
+        if key not in drives:
             raise HTTPException(404)
-        if run == "released":
-            folder = ROOT / "checkpoints/square"
-        elif any(job["id"] == run and job["phase"] == "done" for job in ws.jobs()):
-            folder = ws.runs / run
-        else:
-            raise HTTPException(404)
-        with model_lock:
-            return validate(folder, stage)
-
-    @app.post("/api/labels")
-    def annotate(item: Annotation):
-        if item.source != ws.source:
-            raise ValueError("数据已更新，请刷新页面")
-        return ws.annotate(item.seed, item.mark, item.note)
+        return {"frames": drives[key]}
 
     @app.post("/api/sets")
     def save(item: Selection):
-        if item.source != ws.source:
-            raise ValueError("数据已更新，请刷新页面")
-        return ws.save(item.name, item.seeds)
+        if item.fingerprint != digest or not set(item.train+item.validation) <= usable:
+            raise ValueError("数据已变更或行程没有有效窗口")
+        split_rows(drives, item.train, item.validation)
+        version = uuid4().hex[:12]
+        (sets / (version+".json")).write_text(item.model_dump_json(), encoding="utf8")
+        return {"id": version}
 
-    @app.get("/api/jobs")
-    def jobs():
-        return ws.jobs()
+    def work(manifest, folder):
+        def progress(epoch, loss):
+            job.update(epoch=epoch, loss=loss)
+        try:
+            metrics = train_selected(config, drives, manifest, folder, epochs, progress)
+            job.update(status="done", metrics=metrics)
+        except Exception:
+            job.update(status="failed")
 
     @app.post("/api/train/{version}")
     def train(version: str):
-        return ws.start(version)
+        with lock:
+            records = versions()
+            if version not in records:
+                raise HTTPException(404)
+            if job["status"] == "running":
+                raise HTTPException(409)
+            folder = sets.parent / "runs" / uuid4().hex[:12]
+            job.clear()
+            job.update(status="running", epoch=0, epochs=epochs, run=folder.name, version=version)
+            Thread(target=work, args=(records[version], folder)).start()
+            return job.copy()
 
-    @app.post("/api/stop/{job}")
-    def stop(job: str):
-        ws.stop(job)
-        return ws.jobs()
-
-    if dist is not None:
-        app.mount("/", StaticFiles(directory=dist, html=True), name="studio")
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="studio")
     return app
 
 
-def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--port", type=int, default=8765)
-    p.add_argument("--config", default="configs/square.yaml")
-    p.add_argument("--report", action="append", type=Path, default=[],
-                   help="Explicit eval-square JSON with --traces (read only, repeatable)")
-    args = p.parse_args(argv)
-    if not (DIST / "index.html").is_file():
-        p.error("Build the UI first: npm --prefix studio ci && npm --prefix studio run build")
-    torch.set_num_threads(1)
-    ws = Workspace(load_config(args.config), Path("artifacts/studio"))
-    app = create_app(ws, args.report)
-    uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False, proxy_headers=False)
+def serve(config, drives, root, epochs, port, reports=()):
+    uvicorn.run(create_app(config, drives, root, epochs, reports), host="127.0.0.1", port=port,
+                access_log=False)

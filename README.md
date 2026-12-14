@@ -1,104 +1,50 @@
-# CarRoute · CARLA 严格直角弯
+# CarRoute · 锥桶与后轴轨迹预测
 
-**[轨迹工作台](docs/studio.md)** · [维护指南](docs/maintenance.md) · [实车数据离线操作手册](docs/real-data.md) · [新增场景与车型示例](configs/examples/) · [训练与验收协议](docs/square.md) · [模型元数据](checkpoints/square/metadata.json)
+[实车数据接入](docs/real-data.md) · [轨迹工作台](docs/studio.md) · [维护与评估](docs/maintenance.md)
 
-在 CARLA Town04 中驾驶 Tesla Model 3 通过两排锥桶组成的 **90° 直角走廊**。内边界、外边界和中心线各由两段正交直线组成，拐点保留锥桶。车辆按物理约束连续转弯。
+每帧输入同一 DR 平面坐标系中的无序锥桶中心和自车后轴位姿。按 10 Hz 采样，用过去及当前共 4 帧预测未来 2 秒的 20 个后轴位置。监督来自后续 DR 位姿，无需 CAN 转向信号。模型不连接实车执行器。
 
-**CARLA 验收通过 60/60**。30 个随机布局各测左、右一次，左转 30/30，右转 30/30。PPO 转向网络使用两排已分组、按行驶方向排序的仿真锥桶坐标，加入标准差 5 cm 的位置噪声。PI 控制油门与制动，目标速度 3 m/s。模型未使用相机图像。成绩只适用于本次仿真条件，未证明新地图、锥桶缺失或实车中的通过率。
+项目使用一条数据和模型链路。输入对齐、鸟瞰栅格、卷积编码器、GRU 和轨迹回归共同服务离线训练与仿真评估。训练、验证按完整行程划分。角点、两条边界和中心线均采用严格正交的线段，只有车辆行驶轨迹允许连续转向。
 
-![Town04 首组验收轨迹。橙点为锥桶，虚线为直角中心线，绿色为车辆轨迹与近似车身轮廓](docs/square.png)
+## 快速开始
 
-## 实测结果
-
-| 阶段 | 模型 | 通过 | 记录 |
-|---|---|---:|---|
-| 离线验证 | BC | 33/64（51.56%） | [训练摘要](checkpoints/square/training.json) |
-| 离线验证 | BC → PPO | 60/64（93.75%） | [训练摘要](checkpoints/square/training.json) |
-| CARLA 验收，种子 70000–70019 | PPO + PI | 40/40 | [逐集记录](results/holdout.json) |
-| CARLA 复核，种子 71000–71009 | 同一权重 | 20/20 | [逐集记录](results/confirm.json) |
-
-两批 CARLA 测试中，每集最大绝对横偏的均值为 1.110 m，最大值为 1.138 m。横偏相对于直角中心线计算。离线环境采用随机化的自行车模型和矩形车身碰撞近似，CARLA 采用车辆物理和碰撞传感器。两者应分别解读。详见[训练、输入假设与复核协议](docs/square.md)。
-
-重构回归在相同 30 个布局、相同权重下再次通过 [40/40](results/refactor_holdout.json) 和 [20/20](results/refactor_confirm.json)。这是复测，不能按 120 个独立样本解读。回归样本见 [tests/square_baseline.json](tests/square_baseline.json)。
-
-## 1. 安装与离线验证
-
-以下命令使用 Windows PowerShell 和 Python 3.9 x64。训练与离线验证使用单线程 CPU，无需 CARLA 引擎或原始训练数据。测试环境为 Python 3.9.9、PyTorch 2.0.1+cu117、NumPy 1.26.4、Stable-Baselines3 2.0.0。
+本机验证环境为 Windows x64、Python 3.10、CARLA 0.9.16。项目不包含引擎。用 PowerShell 在仓库根目录执行以下命令。
 
 ~~~powershell
-git clone https://github.com/Wenyu11/car_route.git
-Set-Location car_route
-py -3.9 -m venv .venv
-$py = ".\.venv\Scripts\python.exe"
+py -3.10 -m venv .venv-carla916
+$py = ".\.venv-carla916\Scripts\python.exe"
 & $py -m pip install -r requirements.txt
-& $py -m carroute check-square
+& $py -m tests.run_all
+& $py -m carroute evaluate --offline --start align --weights checkpoints/dr/trajectory.npz --pairs 2 --out artifacts/offline.json
 ~~~
 
-最后一条命令加载仓库中的 [bc.npz](checkpoints/square/bc.npz) 和 [ppo.npz](checkpoints/square/ppo.npz)，输出 64 集离线评分与 SHA-256。发布版 PPO 摘要为
+如果使用 uv，可用 `uv venv --python 3.10 .venv-carla916` 和 `uv pip install --python .venv-carla916/Scripts/python.exe -r requirements.txt`。输出报告和训练目录需要使用新名称。
+
+## CARLA 0.9.16
+
+从[官方发行页](https://github.com/carla-simulator/carla/releases/tag/0.9.16)下载 Windows 引擎。启动一个空闲的异步实例。以下示例使用独立端口，已有服务时按实际情况修改 `--host`、`--port`。
+
+~~~powershell
+.\carla_0.9.16\CarlaUE4.exe -carla-rpc-port=2190 -quality-level=Low -windowed -ResX=960 -ResY=540 -nosound
+& $py -m carroute check-map --port 2190
+& $py -m carroute evaluate --port 2190 --town Town10HD_Opt --weights checkpoints/dr/trajectory.npz --start align --seed 90000 --pairs 30 --min-rate 0.90 --out artifacts/corner.json
+~~~
+
+默认沿用当前世界。指定地图只做校验。程序创建、回读和清理本次锥桶，按后轴运动学推进车身，按车身矩形判碰。加 `--watch` 在 CARLA 中跟看等尺寸线框。车身运动由本地几何模型计算，不含原生整车动力学、轮胎、悬架或真实感知器。每帧检测从 CARLA 锥桶位置模拟，使用逻辑采样时间。只通过仿真无法证明实车通过率。
+
+默认几何为虚构示例。用 `--vehicle 路径` 传入独立的本地车型文件，见[车型字段与验收定义](docs/maintenance.md)。不要将私有尺寸写入公共配置。
+
+## 从头训练
+
+~~~powershell
+& $py -m carroute train --sim 60 --epochs 7 --out artifacts/run01
+& $py -m carroute evaluate --offline --weights artifacts/run01/trajectory.npz --start align --pairs 3 --out artifacts/run01-check.json
+~~~
+
+[发布权重](checkpoints/dr/trajectory.npz)只使用新生成的合成行程。训练编号 1000–1047，验证编号 1048–1059，CPU 3 线程、随机种子 321、批大小 32。验证集 1,300 个窗口，平均位置误差 0.0168 m，末点平均误差 0.0438 m。[原始指标](checkpoints/dr/metrics.json)包含匀速直行基线。合成示范采用同一轨迹族，误差不能直接推算闭环成功率。
 
 ~~~text
-0a0fc2a933bb1b92557a029593ac9dfd741ccd1be50b02b62da5e371d430ee1b
+SHA-256  5a58e748a130fdd3c3dc65a5980d22b7a1575b356686db6f2e225db6af0f3ccd
 ~~~
 
-## 2. 在 CARLA 中观看和验收
-
-单独安装 [CARLA 0.9.15 引擎](https://github.com/carla-simulator/carla/releases/tag/0.9.15)。在另一个终端从引擎目录运行 `./CarlaUE4.exe Town04 -quality-level=Low -windowed -ResX=960 -ResY=540 -carla-rpc-port=2000`。保持异步模式和路口空闲。等待地图加载完毕，回到项目窗口安装 Python 客户端，再跟车观看一组左右弯。
-
-~~~powershell
-& $py -m pip install carla==0.9.15
-& $py -m carroute eval-square --pairs 1 --watch --traces --out artifacts/demo.json
-~~~
-
-正式验收时关闭跟车视角，分开保存两批结果。
-
-~~~powershell
-& $py -m carroute eval-square --seed 70000 --pairs 20 --min-rate 0.90 --traces --out artifacts/holdout.json
-& $py -m carroute eval-square --seed 71000 --pairs 10 --min-rate 0.90 --traces --out artifacts/confirm.json
-& $py -m scripts.plot_square artifacts/holdout.json --out artifacts/turns.png
-~~~
-
-每个 pair 含左右各一次。低于指定的整体通过率时命令返回非零退出码。异步物理的帧间隔和运行负载会影响轨迹，重复测试可能得到不同结果。评估会创建车辆、锥桶和传感器，结束后清理本次创建的对象。
-
-## 3. 从头训练
-
-想先看轨迹再选样本，可用[本地轨迹工作台](docs/studio.md)。安装基础依赖及 Node.js 24 后，在项目根目录执行以下命令。首次安装、构建后，只需执行最后一行，等待服务启动并打开 [127.0.0.1:8765](http://127.0.0.1:8765/)。
-
-~~~powershell
-& $py -m pip install -r requirements-studio.txt
-npm.cmd --prefix studio ci
-npm.cmd --prefix studio run build
-& $py -m carroute studio
-~~~
-
-[![工作台中筛选通过的离线示范，逐帧对照车身、锥桶和专家转向标签](docs/studio.png)](docs/studio.md)
-
-默认展示 192 条离线示范。可以按轨迹保存训练集、启动 BC 和 PPO、查看任务进度、对照不同模型的离线验证轨迹。CARLA 轨迹须用 `--report` 显式加载，只可回放。工作台不会读取实车数据目录。
-
-如需直接复现原始全量训练，运行以下命令。
-
-~~~powershell
-& $py -m carroute train-square --config configs/square.yaml --out artifacts/square
-& $py -m carroute check-square --directory artifacts/square
-& $py -m carroute eval-square --weights artifacts/square/ppo.npz --seed 72000 --pairs 2 --out artifacts/retrained.json
-~~~
-
-最后一条命令需要 CARLA。前两条也可通过 scripts/run_offline.ps1 执行。训练自动生成示范与纠偏样本，先做行为克隆，再用 PPO 微调。输出包含 bc.npz、ppo.npz、training.json 和 metadata.json。默认不会覆盖仓库中的权重。在本机独立训练两次，两个阶段的权重哈希均一致。跨平台浮点计算可能不同。
-
-## 4. 代码与测试
-
-| 文件 | 作用 |
-|---|---|
-| [配置](configs/square.yaml) | 入口和出口长度、出生点、控速、训练与评估周期 |
-| [场景](carroute/scenarios/square_turn.py) · [随机化](carroute/scenarios/layouts.py) | 锥桶间距、直线长度、宽度、初始扰动 |
-| [感知](carroute/perception/cone_fitting.py) · [网络](carroute/model/square.py) · [权重](carroute/model/checkpoint.py) | 角点拟合、镜像归一化、网络推理与文件校验 |
-| [环境基类](carroute/simulated/base.py) · [规划](carroute/planning/square_expert.py) · [控制](carroute/control/) | 赛道接口、专家示范、PI 控速和路径跟踪 |
-| [训练环境](carroute/simulated/square.py) · [训练](carroute/train/square.py) | 车辆代理模型、专家示范、BC 和 PPO |
-| [CARLA 评估](carroute/eval/square.py) | 配对复测、跟车视角、轨迹与成功率 |
-
-运行全部单元测试和离线冒烟测试
-
-~~~powershell
-& $py -m tests.run_all
-~~~
-
-旧版 BEV、GRU、Hybrid A*、DAgger 和数据处理代码仍保留。[旧版使用笔记](docs/legacy.md)、[V2 排查过程](CLOSED_LOOP.md)和[早期结果](RESULTS.md)记录了此前的场景与实验。旧圆弧成绩不计入严格直角验收，旧权重未随仓库分发。
+如需筛选训练数据，先按[工作台说明](docs/studio.md)构建本地网页。实车日志仅在受控环境中显式传入。

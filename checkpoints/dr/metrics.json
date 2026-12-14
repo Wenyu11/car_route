@@ -1,0 +1,14 @@
+{
+  "network": {
+    "ade_m": 0.016822906211018562,
+    "fde_m": 0.04384201765060425
+  },
+  "straight": {
+    "ade_m": 0.1580514758825302,
+    "fde_m": 0.43921035528182983
+  },
+  "train_windows": 5367,
+  "validation_windows": 1300,
+  "train_drives": 48,
+  "validation_drives": 12
+}

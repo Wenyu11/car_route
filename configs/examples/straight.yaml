@@ -1,5 +1,0 @@
-scenario:
-  type: straight
-  entry_len: 16.0
-  corridor_half_width: 2.5
-  cone_spacing: 1.0

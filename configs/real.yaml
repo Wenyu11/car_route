@@ -1,18 +1,33 @@
-# 实车数据训练配置：怠速行驶、只输出转向角（action_dim=1、state_dim=2）
-model:
-  arch: bev_cnn      # bev_cnn / mlp / gru
-  state_dim: 2
-  action_dim: 1
-env:
-  idle_speed: 1.5    # 怠速固定车速 (m/s)，触发转向-only 模式
-  v_target: 1.5      # 与 idle_speed 一致，速度项奖励为 0
-collect:
-  episodes: 20
-  out: artifacts/demos_real.npz
-bc:
-  epochs: 50
-  batch_size: 128
-  lr: 0.001
-  val_split: 0.1
-  demos_path: artifacts/demos_real.npz
-  checkpoint: artifacts/bc_real.pt
+sensor: {bev_h: 96, bev_w: 96, x_min: -6, x_max: 16, y_min: -16, y_max: 16}
+scenario:
+  entry_len: 11.5
+  exit_len: 10
+  half_width: [2.4, 2.7]
+  spacing: [0.9, 1.1]
+  cone_radius: 0.30
+  noise_std: 0.05
+  dropout: 0.08
+  speed: 1.5
+  path_radius: 5.0
+  approach_offset: 0.80
+  alignment_offset: 0.43
+  aligned_tracking: {delay_steps: 7, pursuit_gain: 1.10}
+  exit_offset: 0.36
+  pursuit_gain: 1.07
+  delay_steps: 5
+carla:
+  town: auto
+  map_origins:
+    Town04: {x: 202, y: 237, z: 0, yaw: 90}
+    Town10HD_Opt: {x: -59.5, y: -15, z: 0, yaw: 0}
+    Town10HD: {x: -59.5, y: -15, z: 0, yaw: 0}
+# Fictional test fixture. Override with a separate local vehicle YAML.
+vehicle:
+  length: 5.1
+  width: 1.95
+  height: 1.8
+  wheelbase: 3.1
+  front_track: 1.65
+  rear_track: 1.64
+  rear_overhang: 1.0
+  inner_steer_deg: 42

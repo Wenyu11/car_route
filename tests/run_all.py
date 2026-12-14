@@ -6,23 +6,7 @@ import importlib
 import sys
 import traceback
 
-MODULES = [
-    "test_geometry",
-    "test_reference_path",
-    "test_scenario",
-    "test_reward",
-    "test_bev",
-    "test_controller",
-    "test_model",
-    "test_train",
-    "test_eval",
-    "test_simulated",
-    "test_data",
-    "test_planning",
-    "test_square",
-    "test_maintenance",
-    "test_studio",
-]
+MODULES = ["test_cone_stream", "test_trajectory", "test_placement", "test_pipeline"]
 
 
 def main():

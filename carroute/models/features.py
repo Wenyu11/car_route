@@ -1,1 +1,0 @@
-from carroute.model.features import CarRouteFeaturesExtractor as CarRouteFeaturesExtractor
