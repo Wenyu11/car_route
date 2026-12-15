@@ -1,6 +1,6 @@
 # CarRoute 模型开发工作台使用手册
 
-[首页](../README.md) · [新增车型与复现闭环训练](profiles.md) · [四轮转向与仿真条件](four-wheel.md) · [实车数据接口](real-data.md)
+[首页](../README.md) · [尺寸预检、BC、DAgger、PPO 与转向回放](v2.md) · [新增车型与复现闭环训练](profiles.md) · [四轮转向与仿真条件](four-wheel.md) · [实车数据接口](real-data.md)
 
 工作台把行程管理、分组、训练、模型选择、评估和难例复盘放在同一个本地服务中。只处理后轴 DR 位姿和锥桶中心，沿用命令行的轨迹模型与仿真器。不会向实车下发控制指令。
 

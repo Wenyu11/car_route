@@ -15,7 +15,10 @@ from carroute.eval.acceptance import export_report
 from carroute.model.registry import DEFAULT_MODEL, MODELS
 from carroute.scenarios.registry import SCENARIOS
 from carroute.studio.contracts import (Edit, Experiment, Generate, Recipe, ReleasePlan, Replay, Selection,
-                                       TestPlan, Trial, describe_contracts)
+                                       TestPlan, Trial, describe_contracts, SizeRequest)
+from carroute.feasibility import SearchQueue
+from carroute.train.algorithms import Pipeline, PIPELINES
+from carroute.studio.library import read
 from carroute.studio.profiles import Profile, Profiles, check_expert
 from carroute.studio.workflow import Workflow, open_report
 
@@ -66,6 +69,15 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
             raise HTTPException(404)
         return FileResponse(path, media_type="image/svg+xml" if file == "fit.svg" else "text/csv")
 
+    @app.get("/api/corrections/{model}")
+    def corrections(model: str, flow: Workflow = Depends(selected)):
+        if model not in flow.weights or model=="baseline":
+            raise HTTPException(404)
+        path=flow.weights[model].parent/"corrections.json"
+        if not path.is_file():
+            raise HTTPException(404)
+        return read(path)
+
     @app.post("/api/profiles")
     def save_profile(item: Profile):
         return registry.save(item)
@@ -73,6 +85,20 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
     @app.post("/api/profiles/preview")
     def preview(item: Profile):
         return check_expert(item.build(registry.base))
+
+    searches = SearchQueue()
+
+    @app.post("/api/sizes")
+    def sizes(item: SizeRequest):
+        return searches.start(item.profile.build(registry.base), item.model_dump(exclude={"profile"}))
+
+    @app.get("/api/sizes/{key}")
+    def size_result(key: str):
+        return searches.get(key)
+
+    @app.post("/api/sizes/{key}/cancel")
+    def cancel_size(key: str):
+        return searches.get(key, cancel=True)
 
     @app.post("/api/recipes/prepare")
     def prepare(item: Recipe):
@@ -90,7 +116,7 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
                         jobs=list(flow.history.values()), models=list(flow.models.values()),
                         reports=list(flow.reports.values()), preferred=flow.preferred,
                         releasePlan=flow.release_plan or ReleasePlan().model_dump(),
-                        workspace=str(lib.root), allowReal=lib.allow_real, carlaPort=flow.port, epochs=epochs,
+                        pipelines=PIPELINES,workspace=str(lib.root), allowReal=lib.allow_real, carlaPort=flow.port, epochs=epochs,
                         vehicle=flow.cfg["vehicle"], scenario=flow.cfg["scenario"],
                         architectures={k: m.title for k, m in MODELS.items()}, defaultArchitecture=DEFAULT_MODEL,
                         scenarioTypes={k: sc.title for k, sc in SCENARIOS.items()},
@@ -159,6 +185,8 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
                 raise ValueError("请等待当前任务完成")
             if item.key not in lib.drives or model not in flow.models:
                 raise ValueError("请选择模型及未参与闭环回放的原始行程")
+            if flow.models[model]["architecture"] not in MODELS:
+                raise ValueError("仅轨迹模型支持后轴位置对比。请使用闭环回放查看轮角和策略。")
             weights = flow.weights[model]
             if flow.checksum(weights) != flow.models[model]["sha256"]:
                 raise ValueError("权重校验失败")
@@ -172,6 +200,9 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
 
     @app.post("/api/trial")
     def trial(item: Trial, flow: Workflow = Depends(selected)):
+        if item.pipeline:
+            Pipeline.model_validate(item.pipeline).preflight(flow.cfg,item.settings.model_dump(),None,
+                [f"sim/{i}" for i in range(item.first,item.first+item.count)],item.test.model_dump())
         if item.test.mode == "carla" and not flow.port:
             raise ValueError("未启用本机 CARLA 端口")
         if max(item.first, item.test.seed) < min(item.first+item.count, item.test.seed+item.test.pairs):
@@ -195,7 +226,7 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
             version = lib.save(dict(fingerprint=lib.digest, train=keys[:cut], validation=keys[cut:end],
                                     holdout=keys[end:]),
                                f"试跑 {keys[0]} – {keys[-1]}")
-            return registry.start(flow, version=version["id"], trial=item.model_dump(),
+            return registry.start(flow, version=version["id"], trial=item.model_dump(exclude={"pipeline"} if not item.pipeline else set()),
                                   **item.model_dump(exclude={"first", "count", "three_way"}))
 
     @app.post("/api/train/{version}")

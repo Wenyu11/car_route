@@ -1,5 +1,7 @@
 # 从拟合曲线到闭环验收
 
+[逐轮角度指标、PPO 与 DAgger](v2.md) · [5380 对照试验与失败案例](../reports/carla-0.9.16/v2/README.md)
+
 [工作台手册](studio.md) · [车型与试跑配置](profiles.md) · [开发与接口契约](architecture.md)
 
 ## 在工作台看拟合情况

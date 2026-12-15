@@ -20,6 +20,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--carla-port", type=int)
     parser.add_argument("--profiles", action="store_true")
+    parser.add_argument("--pipeline", action="store_true")
     parser.add_argument("--verify-release", action="store_true", help="Check release controls after an offline recipe")
     parser.add_argument("--recipe", type=Path, help="Re-import a synthetic Studio trial into a fresh workspace")
     args = parser.parse_args()
@@ -41,6 +42,8 @@ def main():
             env = dict(os.environ, STUDIO_PORT=str(sock.getsockname()[1]),
                        STUDIO_MODE="carla" if args.carla_port else "offline")
             target = "profiles.mjs" if args.profiles else "workflow.mjs"
+            if args.pipeline:
+                target = "pipeline.mjs"
             if args.recipe:
                 env["STUDIO_RECIPE"] = str(args.recipe.resolve(strict=True))
                 target = "replay.mjs"

@@ -17,6 +17,11 @@ import {
   ChartLine,
 } from '@lucide/vue'
 import Trajectory from './Trajectory.vue'
+import StageCharts from './StageCharts.vue'
+const corrections = computed(() => state.value.models.filter((m) => m.detail?.collected).reverse())
+const round = ref('')
+const showCorrections = ref(false)
+const correction = computed(() => corrections.value.find((r) => r.id === round.value) || corrections.value[0])
 import {
   state,
   act,
@@ -153,6 +158,11 @@ function autoSplit(threeWay) {
   for (const key of ids.value) setRole([key], mapping.get(key.split('@')[0]))
 }
 function open(type) {
+  if (
+    type === 'predict' &&
+    !state.value.architectures[state.value.models.find((m) => m.id === selectedModel.value)?.architecture]
+  )
+    selectedModel.value = 'baseline'
   file.value = null
   note.value = marked.value.length ? '' : current.value?.note || ''
   name.value = ''
@@ -247,6 +257,16 @@ const titles = {
         ><button class="primary" @click="open('generate')"><Plus />生成仿真</button>
       </div>
     </div>
+    <details v-if="correction" class="card panel" @toggle="showCorrections = $event.target.open">
+      <summary>DAgger 纠正样本 · {{ corrections.length }} 批</summary>
+      <p>采集时的专家纠正只用于对应任务的训练。原始行程和验证、测试集保持不变。</p>
+      <label
+        >选择采集批次<select v-model="round">
+          <option v-for="r in corrections" :value="r.id" :key="r.id">{{ r.name }} · {{ r.id }}</option>
+        </select></label
+      >
+      <StageCharts v-if="showCorrections" :model="correction" :key="correction.id" />
+    </details>
     <div class="library">
       <div class="card catalog">
         <div class="navtabs">
@@ -505,7 +525,13 @@ const titles = {
         <template v-if="modal === 'predict'">
           <label
             >预测模型<select v-model="selectedModel">
-              <option v-for="m in state.models" :key="m.id" :value="m.id">{{ m.name }} · {{ m.id }}</option>
+              <option
+                v-for="m in state.models.filter((x) => state.architectures[x.architecture])"
+                :key="m.id"
+                :value="m.id"
+              >
+                {{ m.name }} · {{ m.id }}
+              </option>
             </select></label
           >
           <p>

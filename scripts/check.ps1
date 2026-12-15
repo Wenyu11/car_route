@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Python = '.\.venv-carla916\Scripts\python.exe', [switch]$Browser)
+param([string]$Python = '.\.venv-carla916\Scripts\python.exe', [switch]$Browser, [switch]$Ppo)
 
 $ErrorActionPreference = 'Stop'
 function Invoke-CarRouteCheck {
@@ -16,7 +16,10 @@ try {
     # FastAPI mounts studio/dist even for its in-process tests.
     Invoke-CarRouteCheck 'npm.cmd' @('--prefix', 'studio', 'run', 'build')
     Invoke-CarRouteCheck $Python @('-m', 'tests.run_all')
-    Invoke-CarRouteCheck $Python @('-m', 'unittest', 'tests.test_studio_api', 'tests.test_studio_flow', 'tests.test_acceptance')
+    Invoke-CarRouteCheck $Python @('-m', 'unittest', 'tests.test_studio_api', 'tests.test_studio_flow', 'tests.test_acceptance', 'tests.test_v2')
+    if ($Ppo) {
+        Invoke-CarRouteCheck $Python @('-m', 'tests.studio_browser', '--pipeline')
+    }
     if ($Browser) {
         Invoke-CarRouteCheck $Python @('-m', 'tests.studio_browser')
         Invoke-CarRouteCheck $Python @('-m', 'tests.studio_browser', '--profiles')

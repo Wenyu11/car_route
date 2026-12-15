@@ -1,5 +1,6 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import SizeReview from './SizeReview.vue'
+import { onUnmounted, computed, ref, watch } from 'vue'
 import { CarFront, CornerUpLeft, SlidersHorizontal, Save, ScanLine, ArrowRight } from '@lucide/vue'
 import { state, profile, modeName, switchProfile, api, act, pending, running } from './workspace'
 const dims = {
@@ -66,10 +67,73 @@ function spec(includeName = true) {
   }
 }
 load()
-watch(draft, () => (result.value = null), { deep: true })
+const sizes = ref(null),
+  task = ref(null),
+  original = ref(null)
+const options = ref({ step: 0.1, margin: 0.1, length_limit: 4, width_limit: 4 })
+let generation = 0,
+  applying = false
+function cancel() {
+  generation++
+  if (task.value?.id) api('sizes/' + task.value.id + '/cancel', {}).catch(() => {})
+  task.value = null
+}
+onUnmounted(cancel)
+watch(
+  [d, sc, () => draft.value.mode, () => draft.value.steering, options],
+  () => {
+    if (!applying) {
+      cancel()
+      result.value = sizes.value = original.value = null
+    }
+  },
+  { deep: true, flush: 'sync' },
+)
+function undo() {
+  draft.value = { ...original.value, name: draft.value.name }
+}
+async function poll(id, g) {
+  if (g !== generation) return
+  try {
+    const reply = await api('sizes/' + id)
+    if (g !== generation) return
+    if (reply.status === 'running') {
+      task.value = reply
+      setTimeout(() => poll(id, g), 600)
+      return
+    }
+    task.value = null
+    if (reply.status === 'cancelled') return
+    if (reply.error) throw Error(reply.error)
+    sizes.value = reply.result
+    const best = reply.result.recommended
+    if (best?.delta.some(Boolean)) {
+      original.value = JSON.parse(JSON.stringify(draft.value))
+      applying = true
+      sc.value.inner_length = [...best.inner_length]
+      sc.value.width = [...best.width]
+      applying = false
+    }
+  } catch (e) {
+    task.value = null
+    act(async () => {
+      throw e
+    })
+  }
+}
 function preview() {
   act(async () => {
-    result.value = await api('profiles/preview', spec())
+    cancel()
+    const g = generation
+    const specNow = spec()
+    const checks = await api('profiles/preview', specNow)
+    if (g !== generation) return
+    result.value = checks
+    sizes.value = original.value = null
+    const started = await api('sizes', { profile: specNow, ...options.value })
+    if (g !== generation) return
+    task.value = started
+    poll(started.id, g)
   })
 }
 function save() {
@@ -213,9 +277,42 @@ function save() {
         <div class="card panel">
           <div class="paneltitle">
             <h2><ScanLine />示范预检</h2>
-            <button @click="preview">{{ pending ? '处理中…' : '检查左右弯' }}</button>
+            <button :disabled="!!task" @click="preview">{{ pending ? '处理中…' : '检查左右弯' }}</button>
           </div>
-          <p>种子 92000，检查同一布局的左右转专家示范。不会写入行程或启动训练。</p>
+          <div class="fields">
+            <label
+              >目标净距 (m)<input type="number" step=".01" min="0" max="1" v-model.number="options.margin"
+            /></label>
+            <label
+              >搜索步长 (m)<select v-model.number="options.step">
+                <option :value="0.1">0.10</option>
+                <option :value="0.05">0.05</option>
+              </select></label
+            >
+            <label
+              >最多加长 (m)<input
+                type="number"
+                min="0"
+                max="10"
+                step=".1"
+                v-model.number="options.length_limit"
+            /></label>
+            <label
+              >最多加宽 (m)<input
+                type="number"
+                min="0"
+                max="10"
+                step=".1"
+                v-model.number="options.width_limit"
+            /></label>
+          </div>
+          <p>先检查原始草稿（92000），再复核边界和随机布局。净距不足时自动搜索并填入草稿。</p>
+          <div v-if="task">
+            <progress :value="task.checked" :max="task.total || 1"></progress
+            ><button @click="cancel">取消搜索 · {{ task.checked }} / {{ task.total }}</button>
+          </div>
+          <button v-if="original" @click="undo">撤销尺寸修改</button>
+          <small v-if="result && original">以下为调整前的单场检查，调整后结果见下方尺寸建议。</small>
           <div v-if="result" class="fields">
             <div v-for="(r, i) in result" :key="i" class="tag" :class="r.ok ? 'sim' : 'danger'">
               {{ i ? '右转' : '左转' }} · {{ r.ok ? '通过 ' + r.frames + ' 帧' : r.message }}
@@ -227,6 +324,7 @@ function save() {
         </div>
       </div>
     </fieldset>
+    <SizeReview v-if="sizes" :report="sizes" />
   </div>
 </template>
 <style scoped>

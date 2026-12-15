@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="832" viewBox="0 0 1140 832" role="img" aria-labelledby="title"><title id="title">5380 直角弯仿真对照，单格为60场中的通过数</title><rect width="1140" height="832" rx="18" fill="#f6f8fb"/><g font-family="Microsoft YaHei, PingFang SC, sans-serif">
+<text x="40" y="52" fill="#163048" font-size="28" font-weight="700" text-anchor="start">5380 四轮转向   /   严格直角弯</text>
+<text x="1100" y="50" fill="#426078" font-size="17" font-weight="500" text-anchor="end">每格为 60 场中的通过数</text>
+<text x="40" y="90" fill="#163048" font-size="19" font-weight="700" text-anchor="start">01    14 m 模型的离线压力测试</text>
+<text x="355" y="133" fill="#425b73" font-size="16" font-weight="600" text-anchor="middle">轨迹与规划¹</text>
+<text x="563" y="133" fill="#425b73" font-size="16" font-weight="600" text-anchor="middle">转向 BC</text>
+<text x="771" y="133" fill="#425b73" font-size="16" font-weight="600" text-anchor="middle">转向 + DAgger</text>
+<text x="979" y="133" fill="#425b73" font-size="16" font-weight="600" text-anchor="middle">转向加长训练</text>
+<text x="42" y="174" fill="#163048" font-size="17" font-weight="400" text-anchor="start">默认场景</text>
+<rect x="256" y="148" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="355" y="174" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<rect x="464" y="148" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="563" y="174" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">35</text>
+<rect x="672" y="148" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="771" y="174" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">49</text>
+<rect x="880" y="148" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="979" y="174" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<text x="42" y="219" fill="#163048" font-size="17" font-weight="400" text-anchor="start">横向偏移 ±15 cm</text>
+<rect x="256" y="193" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="355" y="219" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<rect x="464" y="193" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="563" y="219" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">35</text>
+<rect x="672" y="193" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="771" y="219" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">44</text>
+<rect x="880" y="193" width="198" height="38" rx="7" fill="#c3eadf"/>
+<text x="979" y="219" fill="#07594d" font-size="19" font-weight="700" text-anchor="middle">55</text>
+<text x="42" y="264" fill="#163048" font-size="17" font-weight="400" text-anchor="start">横向偏移 ±30 cm</text>
+<rect x="256" y="238" width="198" height="38" rx="7" fill="#c3eadf"/>
+<text x="355" y="264" fill="#07594d" font-size="19" font-weight="700" text-anchor="middle">59</text>
+<rect x="464" y="238" width="198" height="38" rx="7" fill="#f4ceca"/>
+<text x="563" y="264" fill="#912f26" font-size="19" font-weight="700" text-anchor="middle">29</text>
+<rect x="672" y="238" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="771" y="264" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">35</text>
+<rect x="880" y="238" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="979" y="264" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">43</text>
+<text x="42" y="309" fill="#163048" font-size="17" font-weight="400" text-anchor="start">漏检 15%</text>
+<rect x="256" y="283" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="355" y="309" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<rect x="464" y="283" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="563" y="309" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">35</text>
+<rect x="672" y="283" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="771" y="309" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">51</text>
+<rect x="880" y="283" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="979" y="309" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<text x="42" y="354" fill="#163048" font-size="17" font-weight="400" text-anchor="start">漏检 30%</text>
+<rect x="256" y="328" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="355" y="354" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<rect x="464" y="328" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="563" y="354" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">37</text>
+<rect x="672" y="328" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="771" y="354" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">53</text>
+<rect x="880" y="328" width="198" height="38" rx="7" fill="#c3eadf"/>
+<text x="979" y="354" fill="#07594d" font-size="19" font-weight="700" text-anchor="middle">58</text>
+<text x="42" y="399" fill="#163048" font-size="17" font-weight="400" text-anchor="start">噪声 σ 10 cm</text>
+<rect x="256" y="373" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="355" y="399" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<rect x="464" y="373" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="563" y="399" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">33</text>
+<rect x="672" y="373" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="771" y="399" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">44</text>
+<rect x="880" y="373" width="198" height="38" rx="7" fill="#c3eadf"/>
+<text x="979" y="399" fill="#07594d" font-size="19" font-weight="700" text-anchor="middle">58</text>
+<text x="42" y="444" fill="#163048" font-size="17" font-weight="400" text-anchor="start">噪声 σ 15 cm</text>
+<rect x="256" y="418" width="198" height="38" rx="7" fill="#08786e"/>
+<text x="355" y="444" fill="#fff" font-size="19" font-weight="700" text-anchor="middle">60</text>
+<rect x="464" y="418" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="563" y="444" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">36</text>
+<rect x="672" y="418" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="771" y="444" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">52</text>
+<rect x="880" y="418" width="198" height="38" rx="7" fill="#c3eadf"/>
+<text x="979" y="444" fill="#07594d" font-size="19" font-weight="700" text-anchor="middle">57</text>
+<text x="42" y="489" fill="#163048" font-size="17" font-weight="400" text-anchor="start">无提前缓存</text>
+<rect x="256" y="463" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="355" y="489" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">44</text>
+<rect x="464" y="463" width="198" height="38" rx="7" fill="#f4ceca"/>
+<text x="563" y="489" fill="#912f26" font-size="19" font-weight="700" text-anchor="middle">27</text>
+<rect x="672" y="463" width="198" height="38" rx="7" fill="#f4ceca"/>
+<text x="771" y="489" fill="#912f26" font-size="19" font-weight="700" text-anchor="middle">26</text>
+<rect x="880" y="463" width="198" height="38" rx="7" fill="#f4dfbf"/>
+<text x="979" y="489" fill="#6e4312" font-size="19" font-weight="700" text-anchor="middle">32</text>
+<text x="42" y="534" fill="#163048" font-size="17" font-weight="400" text-anchor="start">9 m 短视距</text>
+<rect x="256" y="508" width="198" height="38" rx="7" fill="#f4ceca"/>
+<text x="355" y="534" fill="#912f26" font-size="19" font-weight="700" text-anchor="middle">2</text>
+<rect x="464" y="508" width="198" height="38" rx="7" fill="#f4ceca"/>
+<text x="563" y="534" fill="#912f26" font-size="19" font-weight="700" text-anchor="middle">19</text>
+<rect x="672" y="508" width="198" height="38" rx="7" fill="#f4ceca"/>
+<text x="771" y="534" fill="#912f26" font-size="19" font-weight="700" text-anchor="middle">6</text>
+<rect x="880" y="508" width="198" height="38" rx="7" fill="#f4ceca"/>
+<text x="979" y="534" fill="#912f26" font-size="19" font-weight="700" text-anchor="middle">3</text>
+<text x="42" y="583" fill="#426078" font-size="15" font-weight="400" text-anchor="start">¹ 纯几何、轨迹 BC、轨迹 DAgger 和两种规划 PPO 的通过数相同。各行使用不同布局，同一行内配对。</text>
+<rect x="30" y="608" width="1080" height="196" rx="7" fill="#fff"/>
+<text x="50" y="643" fill="#163048" font-size="19" font-weight="700" text-anchor="start">02    9 m 专项训练   /   同一轨迹网络，切换转向时机策略</text>
+<text x="50" y="680" fill="#426078" font-size="15" font-weight="400" text-anchor="start">起始种子 95200   ·   离线和 CARLA 结果一致</text>
+<text x="50" y="718" fill="#163048" font-size="16" font-weight="600" text-anchor="start">轨迹 BC</text>
+<rect x="155" y="698" width="300" height="27" rx="7" fill="#edf1f6"/>
+<rect x="155" y="698" width="20.0" height="27" rx="7" fill="#7390ae"/>
+<text x="472" y="718" fill="#163048" font-size="16" font-weight="600" text-anchor="start">4 / 60</text>
+<text x="50" y="762" fill="#163048" font-size="16" font-weight="600" text-anchor="start">BC → PPO</text>
+<rect x="155" y="742" width="300" height="27" rx="7" fill="#edf1f6"/>
+<rect x="155" y="742" width="300.0" height="27" rx="7" fill="#08786e"/>
+<text x="472" y="762" fill="#163048" font-size="16" font-weight="600" text-anchor="start">60 / 60</text>
+<text x="578" y="680" fill="#426078" font-size="15" font-weight="400" text-anchor="start">起始种子 99800   ·   离线和 CARLA 结果一致</text>
+<text x="578" y="718" fill="#163048" font-size="16" font-weight="600" text-anchor="start">轨迹 BC</text>
+<rect x="683" y="698" width="300" height="27" rx="7" fill="#edf1f6"/>
+<rect x="683" y="698" width="30.0" height="27" rx="7" fill="#7390ae"/>
+<text x="1000" y="718" fill="#163048" font-size="16" font-weight="600" text-anchor="start">6 / 60</text>
+<text x="578" y="762" fill="#163048" font-size="16" font-weight="600" text-anchor="start">BC → PPO</text>
+<rect x="683" y="742" width="300" height="27" rx="7" fill="#edf1f6"/>
+<rect x="683" y="742" width="300.0" height="27" rx="7" fill="#08786e"/>
+<text x="1000" y="762" fill="#163048" font-size="16" font-weight="600" text-anchor="start">60 / 60</text>
+</g></svg>

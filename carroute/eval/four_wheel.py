@@ -1,6 +1,7 @@
 """Evaluate the four-wheel model with observations from local or CARLA cone actors."""
 from collections import deque
 import math
+from time import perf_counter
 
 import numpy as np
 
@@ -18,6 +19,18 @@ def infer_side(points, initial, threshold=4.):
 
 
 def run_four_wheel(cfg, net, seed, sign, scene=None, *, observe=detect):
+    env = episode(cfg, net, seed, sign, scene, observe)
+    try:
+        features = next(env)
+        while True:
+            action = net.choose(features) if hasattr(net, "choose") else bool(features[1])
+            features = env.send(action)
+    except StopIteration as result:
+        return result.value
+
+
+def episode(cfg, net, seed, sign, scene, observe, collect=None):
+    """Yield only decision ticks. All forced ticks still run the full 10 Hz loop."""
     sc = cfg["scenario"]
     car = FourWheelSteering.from_config(cfg["vehicle"])
     spec = TrajectorySpec()
@@ -34,6 +47,8 @@ def run_four_wheel(cfg, net, seed, sign, scene=None, *, observe=detect):
     radius = sc["cone_radius"]
     gap, wheel = car.body.gaps(cones, pose, radius)
     rows = []
+    previous = np.zeros(4, dtype=float)
+    direct = hasattr(net, "request")
     reason = "timeout"
     for tick in range(500):
         if scene is not None:
@@ -56,21 +71,48 @@ def run_four_wheel(cfg, net, seed, sign, scene=None, *, observe=detect):
             break
         target = Twist()
         if tick >= max(spec.window-1, sc["history_before_entry"]):
-            path = net.predict(obs)
-            if path is None:
-                reason = "missing_history"
-                break
-            # The controller has no layout, seed, true direction or exact cone centres.
-            points = np.vstack(scans)
-            if tracker is None:
-                side = infer_side(points, initial, max(4., max(sc["half_width"])+sc["start_jitter"]+.4))
-                if not side:
-                    reason = "ambiguous_entry"
+            started = perf_counter()
+            if direct:
+                target = net.request(obs, previous)
+                frame['inference_ms'] = 1000 * (perf_counter() - started)
+                if target is None:
+                    reason = "missing_history"
                     break
-                tracker = CornerTracker(car, sc, side, initial[2])
-            target = tracker.command(pose, points, path)
-            frame["predicted_xy"] = path.tolist()
-        frame["target_deg"] = dict(zip(WHEELS, car.angles(target)))
+            else:
+                path = net.predict(obs)
+                frame['inference_ms'] = 1000 * (perf_counter() - started)
+                if path is None:
+                    reason = "missing_history"
+                    break
+                points = np.vstack(scans)
+                if tracker is None:
+                    side = infer_side(points, initial, max(4., max(sc["half_width"])+sc["start_jitter"]+.4))
+                    if not side:
+                        reason = "ambiguous_entry"
+                        break
+                    tracker = CornerTracker(car, sc, side, initial[2])
+                decisions = tracker.decisions(pose, points, path)
+                try:
+                    features = next(decisions)
+                except StopIteration as done:
+                    target = done.value
+                else:
+                    # At inference the caller runs only the binary policy between yields.
+                    started = perf_counter()
+                    action = yield features
+                    if hasattr(net, 'choose'):
+                        frame['inference_ms'] += 1000 * (perf_counter() - started)
+                    frame["decision"] = dict(locked=bool(action), geometric=bool(features[1]))
+                    try:
+                        decisions.send(bool(action))
+                    except StopIteration as done:
+                        target = done.value
+                frame["predicted_xy"] = path.tolist()
+            if collect is not None:
+                # Privileged state exists only on the offline training branch.
+                target = collect(obs, pose, state, target, previous, cones, rows, half, tracker)
+        previous = np.asarray(car.angles(target))
+        frame["target_deg"] = dict(zip(WHEELS, previous.tolist()))
         pose, state, swept = car.step(pose, state, target, sc["speed"], DT, cones, radius)
         gap = min(gap, swept)
         wheel = min(wheel, car.body.gaps(cones, pose, radius)[1])

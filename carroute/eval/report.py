@@ -9,10 +9,24 @@ from carroute.eval.acceptance import implementation_digest, summarize
 from carroute.model.registry import load_model
 
 
+def load_controller(cfg, weights):
+    import json
+    import numpy as np
+    from carroute.model.steering import SteeringCNN
+    from carroute.train.ppo import ARCH, TimingPolicy
+    with np.load(weights, allow_pickle=False) as data:
+        kind = json.loads(str(data["contract"]))["format"]
+    if kind==SteeringCNN.architecture:
+        return SteeringCNN(cfg,TrajectorySpec()).restore(weights)
+    if kind==ARCH:
+        return TimingPolicy(cfg,weights)
+    return load_model(weights,cfg["sensor"],TrajectorySpec())
+
+
 def evaluate(cfg, weights, seed, pairs, start, *, host=None, port=2000, town=None, watch=False,
              on_start=None, on_episode=None):
     spec = TrajectorySpec()
-    model = load_model(weights, cfg["sensor"], spec)
+    model = load_controller(cfg, weights)
     session = nullcontext()
     if host:
         from carroute.simulated.server import Scene

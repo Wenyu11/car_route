@@ -13,9 +13,9 @@ HORIZON = 20
 
 
 @lru_cache(maxsize=32)
-def profiles(car, speed, side):
+def profiles(car, speed, side, scale=1.):
     """Roll out full countersteer, then unwind around the predicted 90-degree stop."""
-    lock = car.lock(side)
+    lock = Twist(*(x*scale for x in car.lock(side)))
 
     def ramp(start, goal):
         state = start
@@ -45,17 +45,25 @@ def profiles(car, speed, side):
 class CornerTracker:
     """Replan turn onset and release from detected cones, DR pose and network forecasts."""
 
-    def __init__(self, car, sc, side, initial_heading):
+    def __init__(self, car, sc, side, initial_heading, scale=1.):
         self.car = car
         self.speed = sc["speed"]
         self.radius = sc["cone_radius"]
         self.weight = sc["prediction_weight"]
         self.goal = initial_heading + side*math.pi/2
-        self.lock, self.releases, self.paths = profiles(car, self.speed, side)
+        self.lock, self.releases, self.paths = profiles(car, self.speed, side, scale)
         self.elapsed = 0
         self.released = False
 
     def command(self, pose, points, predicted):
+        decisions = self.decisions(pose, points, predicted)
+        try:
+            features = next(decisions)
+            decisions.send(bool(features[1]))
+        except StopIteration as result:
+            return result.value
+
+    def decisions(self, pose, points, predicted):
         if predicted is not None and (predicted.shape != (HORIZON, 2) or not np.isfinite(predicted).all()):
             raise ValueError("Invalid neural trajectory")
         if self.released:
@@ -90,7 +98,16 @@ class CornerTracker:
         if predicted is not None:
             residual = trials[:, 1:HORIZON+1, :2]-predicted
             score -= self.weight*np.mean(np.linalg.norm(residual, axis=2), axis=1)
-        if not apply_lock[np.argmax(score)]:
+        command = bool(apply_lock[np.argmax(score)])
+        if apply_lock.any() and not apply_lock.all():
+            # Only two actions differ on this tick. Show the best feasible
+            # continuation of each to the policy, using noisy observations only.
+            features = [float(self.elapsed > 0), float(command), float(self.elapsed/100)]
+            for action in (False, True):
+                idx = int(np.argmax(np.where(apply_lock == action, score, -np.inf)))
+                features += [float(gaps[idx]), float(error[idx]), float(score[idx])]
+            command = yield np.asarray(features, dtype=np.float32)
+        if not command:
             self.released = self.elapsed > 0
             return Twist()
         self.elapsed += 1
@@ -104,10 +121,10 @@ def initial_pose(sc, seed, rng):
             or not 0 <= sc["prediction_weight"] < math.inf):
         raise ValueError("Invalid four-wheel scenario settings")
     jitter = sc["start_jitter"]
-    return np.array([-entry-warmup*DT*sc["speed"], rng.uniform(-jitter, jitter), 0.]), half, entry
+    return np.array([-entry-warmup*DT*sc["speed"], sc.get("fixed_start_y", rng.uniform(-jitter, jitter)), 0.]), half, entry
 
 
-def demonstration(cfg, episode, *, replay_side=None, observe=detect):
+def demonstration(cfg, episode, *, replay_side=None, observe=detect, trace=None, scale=1.):
     """Expert uses clean simulated geometry only here. The network sees noisy DR scans."""
     sc = cfg["scenario"]
     car = FourWheelSteering.from_config(cfg["vehicle"])
@@ -116,7 +133,7 @@ def demonstration(cfg, episode, *, replay_side=None, observe=detect):
     side = replay_side or (1 if episode % 2 == 0 else -1)
     cones = layout(sc, episode, side)
     pose, half, _ = initial_pose(sc, episode, rng)
-    controller = CornerTracker(car, sc, side, pose[2])
+    controller = CornerTracker(car, sc, side, pose[2], scale)
     state = Twist()
     for tick in range(500):
         seen = observe(cones, pose, rng, sc)
@@ -128,7 +145,10 @@ def demonstration(cfg, episode, *, replay_side=None, observe=detect):
             return
         target = (controller.command(pose, cones, None)
                   if tick >= sc["history_before_entry"] else Twist())
+        before = state
         pose, state, gap = car.step(pose, state, target, sc["speed"], DT, cones, sc["cone_radius"])
+        if trace is not None:
+            trace(before, target, pose, gap)
         if gap <= 0:
             raise ValueError(f"Collision in expert drive {episode}, check speed and steering limits")
     raise ValueError(f"Incomplete expert drive {episode}")

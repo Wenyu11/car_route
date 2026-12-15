@@ -66,7 +66,7 @@ def evaluate(model, batches, objective="smooth_l1"):
 def fit(train_rows, validation_rows, sensor, spec, *, epochs=8, batch_size=64, seed=321,
         device="cpu", on_epoch=None, learning_rate=.001, optimizer_name="Adam",
         objective="smooth_l1", initialize=None, architecture=DEFAULT_MODEL,
-        holdout_rows=None, on_metrics=None):
+        holdout_rows=None, on_metrics=None, corrections=()):
     """Caller splits by complete drives. Do not mix mirrored copies between splits."""
     optimizers = {"Adam": torch.optim.Adam, "AdamW": torch.optim.AdamW}
     if (epochs < 1 or batch_size < 1 or not 0 < learning_rate < np.inf
@@ -81,7 +81,8 @@ def fit(train_rows, validation_rows, sensor, spec, *, epochs=8, batch_size=64, s
     if initialize is not None:
         model.restore(initialize)
     optimizer = optimizers[optimizer_name](model.parameters(), lr=learning_rate)
-    batches = DataLoader(train, batch_size=batch_size, shuffle=True)
+    aggregate = torch.utils.data.ConcatDataset([train, corrections]) if corrections else train
+    batches = DataLoader(aggregate, batch_size=batch_size, shuffle=True)
     # 即使 shuffle=False，DataLoader 迭代也会抽取随机数。单独的生成器避免改变下轮训练顺序。
     validation = DataLoader(valid, batch_size=batch_size, generator=torch.Generator())
     history = []
@@ -99,13 +100,13 @@ def fit(train_rows, validation_rows, sensor, spec, *, epochs=8, batch_size=64, s
             loss.backward()
             optimizer.step()
         metrics = evaluate(model, validation, objective)
-        history.append(dict(epoch=epoch+1, train_loss=total/len(train), validation_loss=metrics["loss"],
+        history.append(dict(epoch=epoch+1, train_loss=total/len(aggregate), validation_loss=metrics["loss"],
                             ade_m=metrics["network"]["ade_m"], fde_m=metrics["network"]["fde_m"],
                             rmse_m=metrics["network"]["rmse_m"]))
         if on_metrics is not None:
             on_metrics(history[-1])
         if on_epoch is not None:
-            on_epoch(epoch + 1, total / len(train))
+            on_epoch(epoch + 1, total / len(aggregate))
     # 只评估最终权重。测试集不参与梯度更新、选轮或学习率调整。
     metrics.update(history=history, test_drives=0, test_windows=0,
                    horizon_s=(spec.offsets * 1e-6).tolist())
@@ -115,6 +116,6 @@ def fit(train_rows, validation_rows, sensor, spec, *, epochs=8, batch_size=64, s
             raise ValueError("Test drives must be independent")
         metrics.update(test=evaluate(model, DataLoader(holdout, batch_size=batch_size), objective),
                        test_drives=len(holdout.drives), test_windows=len(holdout))
-    metrics.update(train_windows=len(train), validation_windows=len(valid),
+    metrics.update(train_windows=len(aggregate), validation_windows=len(valid),
                    train_drives=len(train.drives), validation_drives=len(valid.drives))
     return model, metrics

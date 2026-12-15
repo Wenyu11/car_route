@@ -29,7 +29,18 @@ function matchSplit(split) {
 }
 function splitMetrics(r, split) {
   const m = metrics(r)
-  return split === 'validation' ? m?.network : m?.test?.network
+  const metrics = split === 'validation' ? m : m?.test
+  return metrics?.network || metrics?.steering
+}
+function angleMetrics(r, split) {
+  return splitMetrics(r, split)?.mae_deg !== undefined
+}
+function sameOutput(split) {
+  return (
+    splitMetrics(report.value, split) &&
+    splitMetrics(other.value, split) &&
+    angleMetrics(report.value, split) === angleMetrics(other.value, split)
+  )
 }
 watch(selected, (key) => {
   if (key) panel.value?.scrollIntoView({ block: 'start' })
@@ -83,6 +94,33 @@ watch(
         ><small>均值 {{ metres(report.mean_gap) }}</small>
       </div>
     </div>
+    <div v-if="report.controls" class="numbers">
+      <div>
+        <small>平均累计请求变化</small>
+        <b>{{ report.controls.mean_total_change_deg.toFixed(1) }}°</b>
+        <small>逐轮绝对变化量之和</small>
+      </div>
+      <div>
+        <small>最大执行轮角变化率</small>
+        <b>{{ report.controls.max_wheel_rate_deg_s?.toFixed(2) ?? '—' }}°/s</b>
+        <small>请求角或执行速率越界 {{ report.controls.limit_violations }} 次</small>
+      </div>
+      <div>
+        <small>接近转角上限或下限</small>
+        <b>{{ pct(report.controls.near_lock_rate) }}</b>
+        <small>距限值不超过 0.1° 的转向轮请求</small>
+      </div>
+      <div v-if="report.controls.decisions">
+        <small>偏离几何建议的决策</small>
+        <b>{{ report.controls.changed }} / {{ report.controls.decisions }}</b>
+        <small>仅统计可选择的起转和回正时刻</small>
+      </div>
+      <div v-if="report.controls.inference_p95_ms != null">
+        <small>单帧模型推理 P95</small>
+        <b>{{ report.controls.inference_p95_ms.toFixed(2) }} ms</b>
+        <small>含策略动作，排除仿真及场景通信</small>
+      </div>
+    </div>
     <small v-if="report.layout_interval95"
       >{{ report.layout_count }} 组布局 · 通过率 95% 保守区间
       {{ report.layout_interval95.map(pct).join(' – ') }}（假设布局相互独立）</small
@@ -115,6 +153,18 @@ watch(
         </div>
         <div v-for="[split, label] in splits" :key="split">
           <small v-if="!matchSplit(split)">{{ label }}指纹不同或缺失，跳过该组开环对比。</small>
+          <small v-else-if="!sameOutput(split)">{{ label }}缺少同类开环指标，仅比较闭环结果。</small>
+          <template v-else-if="angleMetrics(report, split)">
+            <b>{{ label }} · 请求角 MAE / RMSE / 最大误差</b>
+            <p v-for="(r, i) in [report, other]" :key="r.id">
+              {{ i ? '对照' : '当前' }} ·
+              {{
+                ['mae_deg', 'rmse_deg', 'max_deg']
+                  .map((k) => splitMetrics(r, split)[k].toFixed(3) + '°')
+                  .join(' / ')
+              }}
+            </p>
+          </template>
           <template v-else>
             <b>{{ label }} · ADE / FDE / RMSE</b>
             <p v-for="(r, i) in [report, other]" :key="r.id">

@@ -1,5 +1,7 @@
 <script setup>
 import { computed, ref, watch, reactive } from 'vue'
+import TrainingPlan from './TrainingPlan.vue'
+import StageCharts from './StageCharts.vue'
 import ReportReview from './ReportReview.vue'
 import {
   Play,
@@ -65,6 +67,29 @@ if (quick.value) {
   epochs.value = 1
   plan.pairs = 1
 }
+const pipeline = ref({
+  target: 'trajectory',
+  method: 'bc',
+  transfer_encoder: false,
+  dagger: { rounds: 5, pairs: 10, epochs: 3, first: 40000, beta: 0.5, decay: 0.5, learning_rate: 0.0001 },
+  ppo: {
+    steps: 10240,
+    rollout: 512,
+    batch: 64,
+    first: 120000,
+    learning_rate: 0.0003,
+    reward: { outcome: 10, gap: 2, heading: 1, smooth: 0.1, progress: 1 },
+  },
+})
+const initialOptions = computed(() =>
+  state.value.models.filter((m) =>
+    pipeline.value.target === 'steering'
+      ? pipeline.value.transfer_encoder
+        ? m.architecture === 'rear_xy_v1'
+        : m.architecture === 'steering_cnn_gru_v1'
+      : state.value.architectures[m.architecture],
+  ),
+)
 const importKey = 'carroute-trial-' + state.value.profile
 const imported =
   new URLSearchParams(location.search).has('recipe') && JSON.parse(sessionStorage.getItem(importKey))
@@ -77,6 +102,7 @@ if (imported) {
   epochs.value = imported.epochs
   title.value = imported.name
   Object.assign(settings, imported.settings)
+  if (imported.pipeline) pipeline.value = imported.pipeline
   Object.assign(plan, imported.test)
   history.replaceState(null, '', '/?' + new URLSearchParams({ profile: state.value.profile, view: 'train' }))
 }
@@ -92,11 +118,26 @@ watch(version, (id) => {
   if (id && page.value === 'library') quick.value = false
 })
 watch(method, (m) => (settings.learning_rate = m === 'tune' ? 0.0001 : 0.001))
-watch([method, baseModel], ([m, id]) => {
-  if (m === 'tune') settings.architecture = state.value.models.find((item) => item.id === id).architecture
+watch([method, quick, () => pipeline.value.target, () => pipeline.value.method], () => {
+  if (method.value !== 'tune' || quick.value) {
+    if (['dagger', 'ppo'].includes(pipeline.value.method))
+      pipeline.value.method = pipeline.value.target === 'planning' ? 'bc_ppo' : 'bc'
+  }
+  if (method.value !== 'tune' || pipeline.value.method === 'dagger') pipeline.value.transfer_encoder = false
+  if (pipeline.value.target === 'steering') settings.objective = 'smooth_l1'
+})
+watch([method, baseModel, initialOptions], ([m, id, opts]) => {
+  if (m !== 'tune') return
+  const item = opts.find((v) => v.id === id) || opts[0]
+  baseModel.value = item?.id || ''
+  if (item && state.value.architectures[item.architecture]) settings.architecture = item.architecture
 })
 function exportRecipe() {
-  const doc = { format: 'carroute-trial-v1', profile: profile.value.form, trial: detail.value.trial }
+  const doc = {
+    format: detail.value.trial.pipeline ? 'carroute-trial-v2' : 'carroute-trial-v1',
+    profile: profile.value.form,
+    trial: detail.value.trial,
+  }
   const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }))
   const a = document.createElement('a')
   a.href = url
@@ -108,6 +149,8 @@ function reuse(id, tune = false) {
   version.value = id
   quick.value = false
   method.value = tune ? 'tune' : 'scratch'
+  pipeline.value.target = model.value?.metrics?.steering ? 'steering' : 'trajectory'
+  pipeline.value.method = 'bc'
   baseModel.value = selectedModel.value
   navigate('train')
 }
@@ -137,7 +180,7 @@ function savePlan() {
 }
 const progress = computed(() =>
   detail.value.stage === 'train'
-    ? [detail.value.epoch, detail.value.epochs]
+    ? detail.value.phase_progress || [detail.value.epoch, detail.value.epochs]
     : [detail.value.completed, detail.value.planned || detail.value.test?.pairs * 2],
 )
 const fitModel = computed(() =>
@@ -165,6 +208,10 @@ function run() {
       name: title.value,
       epochs: epochs.value,
       settings,
+      pipeline:
+        profile.value.form && (pipeline.value.target !== 'trajectory' || pipeline.value.method !== 'bc')
+          ? pipeline.value
+          : null,
       initialize_from: method.value === 'tune' ? baseModel.value : null,
       ...(quick.value ? { first: first.value, count: count.value, three_way: threeWay.value } : {}),
       test: quick.value || auto.value ? plan : null,
@@ -207,7 +254,7 @@ function last(id) {
     <div class="pagehead">
       <div v-if="trainMode">
         <h1>训练任务</h1>
-        <p>{{ profile.name }} · {{ modeName[profile.mode] }} · 预测未来 2 秒的 20 个后轴位置</p>
+        <p>{{ profile.name }} · {{ modeName[profile.mode] }} · 轨迹与转向学习</p>
       </div>
       <div v-if="page === 'models'">
         <h1>模型库</h1>
@@ -236,6 +283,7 @@ function last(id) {
               <th>验证 ADE</th>
               <th>验证 FDE</th>
               <th>验证 RMSE</th>
+              <th>转向 MAE / PPO 回报</th>
               <th>最近闭环</th>
               <th>最小净距</th>
             </tr>
@@ -256,9 +304,16 @@ function last(id) {
                 {{ m.metrics.train_drives }} / {{ m.metrics.validation_drives }} /
                 {{ m.metrics.test_drives || 0 }}
               </td>
-              <td>{{ m.metrics.network.ade_m.toFixed(4) }}</td>
-              <td>{{ m.metrics.network.fde_m.toFixed(4) }}</td>
-              <td>{{ m.metrics.network.rmse_m?.toFixed(4) ?? '—' }}</td>
+              <td>{{ m.metrics.network?.ade_m.toFixed(4) ?? '—' }}</td>
+              <td>{{ m.metrics.network?.fde_m.toFixed(4) ?? '—' }}</td>
+              <td>{{ m.metrics.network?.rmse_m?.toFixed(4) ?? '—' }}</td>
+              <td>
+                {{
+                  m.metrics.steering
+                    ? m.metrics.steering.mae_deg.toFixed(2) + '°'
+                    : (m.metrics.ppo?.reward.toFixed(2) ?? '—')
+                }}
+              </td>
               <td>
                 {{ last(m.id) ? rate(last(m.id)) : '未评估'
                 }}<small v-if="last(m.id)"
@@ -291,8 +346,9 @@ function last(id) {
             <template v-if="model.training">
               <dt>训练参数</dt>
               <dd>
-                {{ model.epochs }} 轮 · {{ model.training.optimizer_name }} · {{ model.training.objective }} ·
-                学习率 {{ model.training.learning_rate }} · 批量 {{ model.training.batch_size }} · 种子
+                {{ model.algorithm.toUpperCase() }} · {{ model.epochs }} 轮 ·
+                {{ model.training.optimizer_name }} · {{ model.training.objective }} · 学习率
+                {{ model.training.learning_rate }} · 批量 {{ model.training.batch_size }} · 种子
                 {{ model.training.seed }}
               </dd>
             </template>
@@ -316,7 +372,10 @@ function last(id) {
             <button v-if="model.version && state.versions[model.version]" @click="reuse(model.version)">
               复用训练集
             </button>
-            <button v-if="model.version && state.versions[model.version]" @click="reuse(model.version, true)">
+            <button
+              v-if="!model.metrics.ppo && model.version && state.versions[model.version]"
+              @click="reuse(model.version, true)"
+            >
               继续微调
             </button>
           </div>
@@ -384,11 +443,15 @@ function last(id) {
               >
               <label v-if="method === 'tune'"
                 >初始模型<select v-model="baseModel" required>
-                  <option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }} · {{ m.id }}</option>
+                  <option v-for="m in initialOptions" :key="m.id" :value="m.id">
+                    {{ m.name }} · {{ m.id }}
+                  </option>
                 </select></label
               >
             </template>
-            <label
+            <TrainingPlan v-if="profile.form" v-model="pipeline" :quick="quick" :tune="method === 'tune'" />
+            <small v-if="pipeline.target === 'steering'">模型架构 · Steering CNN + GRU</small>
+            <label v-else
               >模型架构<select v-model="settings.architecture" :disabled="method === 'tune'">
                 <option v-for="(name, id) in state.architectures" :key="id" :value="id">{{ name }}</option>
               </select></label
@@ -397,11 +460,11 @@ function last(id) {
               <label
                 >模型名称<input placeholder="默认按版本命名" v-model.trim="title" maxlength="60"
               /></label>
-              <label
+              <label v-if="pipeline.method.startsWith('bc')"
                 >训练轮数<input type="number" min="1" max="200" required v-model.number="epochs"
               /></label>
             </div>
-            <details>
+            <details v-if="pipeline.method.startsWith('bc')">
               <summary>
                 训练参数 · {{ settings.optimizer_name }} · {{ settings.objective }} ·
                 {{ settings.learning_rate }}
@@ -416,7 +479,7 @@ function last(id) {
                 <label
                   >损失函数<select v-model="settings.objective">
                     <option value="smooth_l1">Smooth L1</option>
-                    <option value="mse">MSE</option>
+                    <option v-if="pipeline.target !== 'steering'" value="mse">MSE</option>
                   </select></label
                 >
                 <label
@@ -518,7 +581,10 @@ function last(id) {
           <button
             class="primary stretch"
             :disabled="
-              pending || running || (trainMode && !quick && !dataset) || (needsCarla && !state.carlaPort)
+              pending ||
+              running ||
+              (trainMode && !quick && (!dataset || (method === 'tune' && !baseModel))) ||
+              (needsCarla && !state.carlaPort)
             "
           >
             <Play />{{
@@ -544,8 +610,22 @@ function last(id) {
               >{{ time(detail.created) }} · {{ detail.run }}
               <template v-if="detail.version"> · {{ versionName(detail.version) }}</template></small
             >
+            <div v-if="detail.phase">
+              <b
+                >阶段 {{ detail.phase_index }} / {{ detail.phase_count }} ·
+                {{ detail.phase.toUpperCase() }}</b
+              >
+              <p v-if="detail.phase_progress">
+                {{ detail.phase === 'ppo' ? '已采集决策步' : '已采集行程' }}
+                {{ detail.phase_progress.join(' / ') }}
+              </p>
+              <button class="plain" v-for="s in detail.stages" :key="s.id" @click="openModel(s.id)">
+                {{ s.name }} ↗
+              </button>
+            </div>
             <div class="spread">
-              {{ detail.stage === 'train' ? '训练轮次' : '评估进度' }} <b>{{ progress.join(' / ') }}</b>
+              {{ detail.stage !== 'train' ? '评估进度' : detail.phase_progress ? '采集进度' : '训练轮次' }}
+              <b>{{ progress.join(' / ') }}</b>
             </div>
             <progress :value="progress[0]" :max="progress[1]" />
             <small v-if="detail.test"
@@ -578,7 +658,7 @@ function last(id) {
                 />
               </svg>
             </div>
-            <div class="fields" v-if="detail.metrics">
+            <div class="fields" v-if="detail.metrics?.network">
               <div
                 v-for="[key, title] in [
                   ['ade_m', '验证 ADE'],
@@ -593,11 +673,26 @@ function last(id) {
             </div>
             <p class="warn" v-if="detail.error">{{ detail.error }}</p>
             <small v-if="detail.settings"
-              >{{ state.architectures[detail.settings.architecture || state.defaultArchitecture] }} ·
-              {{ detail.initialize_from ? '微调自 ' + modelName(detail.initialize_from) : '从头训练' }} ·
-              {{ detail.settings.optimizer_name }} · {{ detail.settings.objective }} · 学习率
-              {{ detail.settings.learning_rate }} · 批量 {{ detail.settings.batch_size }} · 种子
-              {{ detail.settings.seed }}</small
+              >{{
+                detail.pipeline?.target === 'steering'
+                  ? '转向 CNN + GRU'
+                  : state.architectures[detail.settings.architecture || state.defaultArchitecture]
+              }}
+              · {{ detail.initialize_from ? '微调自 ' + modelName(detail.initialize_from) : '从头训练' }} ·
+              <template v-if="detail.phase === 'ppo'"
+                >PPO · Adam · 学习率 {{ detail.pipeline.ppo.learning_rate }} · 批量
+                {{ detail.pipeline.ppo.batch }}</template
+              >
+              <template v-else
+                >{{ detail.settings.optimizer_name }} · {{ detail.settings.objective }} · 学习率
+                {{
+                  detail.phase === 'dagger'
+                    ? detail.pipeline.dagger.learning_rate
+                    : detail.settings.learning_rate
+                }}
+                · 批量 {{ detail.settings.batch_size }}</template
+              >
+              · 种子 {{ detail.settings.seed }}</small
             >
             <button v-if="detail.trial && profile.form" @click="exportRecipe">导出试跑配置</button>
             <div class="row">
@@ -691,7 +786,8 @@ function last(id) {
         <p v-else>运行一次评估后在此查看报告</p>
       </div>
     </template>
-    <div v-if="fitModel" class="card panel fit-panel">
+    <StageCharts v-if="fitModel?.pipeline" :key="fitModel.id" :model="fitModel" />
+    <div v-if="fitModel?.metrics.network" class="card panel fit-panel">
       <div class="paneltitle">
         <h2><ChartLine />拟合评估 · {{ fitModel.name }}</h2>
         <div v-if="fitModel.metrics.history" class="row">

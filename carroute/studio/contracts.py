@@ -7,10 +7,19 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from carroute.model.registry import DEFAULT_MODEL, MODELS
 from carroute.scenarios.registry import SCENARIOS
 from carroute.studio.profiles import Profile
+from carroute.train.algorithms import Pipeline, PIPELINES, ALGORITHMS
 
 
 class StrictInput(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class SizeRequest(StrictInput):
+    profile: Profile
+    margin: float = Field(.1, ge=0, le=1)
+    step: Literal[.05, .1] = .1
+    length_limit: float = Field(4, ge=0, le=10)
+    width_limit: float = Field(4, ge=0, le=10)
 
 
 class Selection(StrictInput):
@@ -66,6 +75,7 @@ class Training(StrictInput):
 
 
 class Experiment(StrictInput):
+    pipeline: Pipeline | None = None
     settings: Training = Field(default_factory=Training)
     initialize_from: str | None = None
     name: str = Field("", max_length=60)
@@ -83,14 +93,18 @@ class Trial(Experiment):
 
 
 class Recipe(StrictInput):
-    format: Literal["carroute-trial-v1"]
+    format: Literal["carroute-trial-v1","carroute-trial-v2"]
     profile: Profile
     trial: Trial
 
 
+class LegacyRecipe(Recipe):
+    format: Literal["carroute-trial-v1"]
+
+
 def describe_contracts():
-    inputs = (Profile, Selection, Edit, Generate, Replay, Training, TestPlan, ReleasePlan, Experiment, Trial)
-    return dict(version=1, recipe=Recipe.model_json_schema(),
+    inputs = (SizeRequest, Profile, Selection, Edit, Generate, Replay, Training, TestPlan, ReleasePlan, Experiment, Trial)
+    return dict(version=1, algorithms=ALGORITHMS, pipelines=PIPELINES, recipe=LegacyRecipe.model_json_schema(),recipe_v2=Recipe.model_json_schema(),
                 requests={t.__name__: t.model_json_schema() for t in inputs},
                 architectures={k: m.title for k, m in MODELS.items()},
                 scenarios={k: sc.title for k, sc in SCENARIOS.items()})

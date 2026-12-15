@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { Play, Pause } from '@lucide/vue'
+import SignalPlot from './SignalPlot.vue'
 const props = defineProps({ data: Object })
 const frames = computed(() => props.data.frames)
 const vehicle = computed(() => props.data.vehicle)
@@ -58,6 +59,43 @@ const future = computed(() =>
     .filter((f) => f.ts_us - row.value.ts_us <= 2000000)
     .map((f) => f.rear_pose_dr),
 )
+const ids = ['FL', 'FR', 'RL', 'RR']
+const series = computed(() =>
+  ids.map((id, j) => {
+    const req = frames.value.filter((f) => f.target_deg).map((f) => f.target_deg[id])
+    const actual = frames.value.slice(0, req.length).map((f) => f.wheel_deg[id])
+    const expert = props.data.reference?.target.slice(0, req.length).map((v) => v[j])
+    return {
+      req,
+      actual,
+      expert,
+      id,
+      curves: [
+        { name: '请求', values: req },
+        { name: '实际', values: actual },
+        ...(expert ? [{ name: '专家', values: expert }] : []),
+      ],
+    }
+  }),
+)
+const slopes = computed(() =>
+  series.value.map((s) => ({ name: s.id, values: s.req.slice(1).map((v, i) => (v - s.req[i]) * 10) })),
+)
+const timing = (values) => {
+  const moving = values.flatMap((v, i) => (Math.abs(v) > 1 ? [i] : []))
+  return moving.length
+    ? (moving[0] / 10).toFixed(1) + ' s / ' + ((moving.at(-1) + 1) / 10).toFixed(1) + ' s'
+    : '—'
+}
+const histogram = computed(() => {
+  const bins = [0, 0, 0, 0, 0]
+  for (const s of series.value)
+    for (const [i, v] of (s.expert || []).entries()) {
+      const e = Math.abs(s.req[i] - v)
+      bins[e < 1 ? 0 : e < 3 ? 1 : e < 5 ? 2 : e < 10 ? 3 : 4]++
+    }
+  return bins
+})
 </script>
 <template>
   <div class="viewer">
@@ -94,6 +132,14 @@ const future = computed(() =>
         stroke="#127e76"
         stroke-opacity=".16"
         stroke-width=".025"
+      />
+      <polyline
+        v-if="data.reference"
+        :points="line(data.reference.poses)"
+        stroke="#d46718"
+        stroke-width="3"
+        stroke-dasharray="7 5"
+        fill="none"
       />
       <polyline :points="line(poses)" stroke="#127e76" stroke-width="3" fill="none" />
       <polyline :points="line(future)" stroke="#7255ce" stroke-width="5" fill="none" />
@@ -186,6 +232,13 @@ const future = computed(() =>
       后轴航向 {{ row.rear_pose_dr[2].toFixed(1) }}°
       <template v-if="wheels.length">
         <span v-for="w in wheels" :key="w.id"> · {{ w.name }} {{ w.angle.toFixed(1) }}°</span>
+        <br v-if="row.target_deg" /><span v-if="row.target_deg"
+          >请求 · {{ ids.map((k) => row.target_deg[k].toFixed(1) + '°').join(' / ') }}</span
+        >
+        <span v-if="row.decision">
+          · {{ row.decision.locked ? '转向' : '直行或回正' }} ·
+          {{ row.decision.locked === row.decision.geometric ? '与几何决策一致' : '策略改变决策' }}</span
+        >
         <br />截至当前最小净距 {{ row.min_gap_so_far_m.toFixed(3) }} m
       </template>
       <span v-if="data.reason">
@@ -194,5 +247,34 @@ const future = computed(() =>
         {{ data.min_gap_m.toFixed(3) }} m</span
       >
     </p>
+    <details v-if="wheels.length && frames[0].target_deg" class="angles">
+      <summary>轮角曲线与起转时机</summary>
+      <p>从左到右为本场 10 Hz 帧。起转 / 回正按左前轮 |请求| 超过 1° 统计。</p>
+      <small
+        >模型 {{ timing(series[0].req) }}
+        <template v-if="data.reference">
+          · 专家 {{ timing(series[0].expert) }}<br />橙线为同起点独立专家示范，按时间对齐。绝对请求差分布
+          [0,1)、[1,3)、[3,5)、[5,10)、≥10° 分别为 {{ histogram.join(' / ') }} 次。</template
+        ></small
+      >
+      <div class="angle-plots">
+        <SignalPlot v-for="s in series" :key="s.id" :title="s.id" unit="°" :series="s.curves" />
+        <SignalPlot title="请求变化率" unit="°/s" :series="slopes" />
+      </div>
+    </details>
   </div>
 </template>
+<style scoped>
+.angles {
+  padding: 12px;
+  margin: 8px 0;
+  max-height: 400px;
+  overflow: auto;
+}
+.angle-plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+</style>

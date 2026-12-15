@@ -7,6 +7,8 @@ from carroute.data.drives import train_selected
 from carroute.eval.report import evaluate
 from carroute.eval.acceptance import comparison_key, environments, release_verdict, summarize
 from carroute.model.registry import DEFAULT_MODEL
+from carroute.train.algorithms import Pipeline
+from carroute.train.pipeline import run_pipeline
 from carroute.scenarios.registry import expert_frames
 from carroute.studio.library import REPO, identifier, now, read, write, layout_key
 
@@ -57,6 +59,11 @@ class Workflow:
             self.history[job["run"]] = job
         for job in sorted(self.history.values(), key=lambda x: x["created"]):
             key = job["run"]
+            for item in job.get("stages", []):
+                stage_path = self.model_path(dict(job, run=item["id"]))
+                if stage_path.exists() and self.checksum(stage_path) == item["sha256"]:
+                    self.register(item["id"],item["name"],stage_path,read(stage_path.parent/"run.json")["metrics"],
+                                  job["version"],job["created"])
             if "metrics" in job:
                 path = self.model_path(job)
                 if path.exists() and self.checksum(path) == job["sha256"]:
@@ -103,6 +110,8 @@ class Workflow:
                                 created=created, sha256=self.checksum(path),
                                 architecture=record.get("training", {}).get("architecture", DEFAULT_MODEL),
                                 training=record.get("training"), parent=record.get("parent"),
+                                algorithm=record.get("algorithm","bc"),detail=record.get("detail"),
+                                pipeline=record.get("pipeline"),
                                 split_hashes=record.get("split_hashes"),
                                 epochs=record.get("epochs"),
                                 location=str(path.relative_to(REPO if key == "baseline" else self.library.root)))
@@ -138,8 +147,19 @@ class Workflow:
     def episode(self, key):
         record = self.playback[key]
         data = open_report(self.paths[record["report"]])
-        return dict(data["episodes"][int(key.split("/")[-1])-1], vehicle=data["vehicle"],
-                    radius=data["scenario"]["cone_radius"], start=data.get("start"), site=data.get("site"))
+        payload = dict(data["episodes"][int(key.split("/")[-1])-1], vehicle=data["vehicle"],
+                       radius=data["scenario"]["cone_radius"], start=data.get("start"), site=data.get("site"))
+        # A separate nominal expert drive is for visual diagnosis only. It
+        # cannot influence the evaluated policy, and it is not a DAgger label.
+        if record["rebuild"] and data.get("architecture")=="steering_cnn_gru_v1":
+            from carroute.train.steering import labelled
+            try:
+                rows,labels=labelled(self.cfg,f'sim/{payload["seed"]}@{payload["direction"]}')
+                payload["reference"]=dict(poses=[r["rear_pose_dr"] for r in rows],
+                                          target=[r["expert_target_deg"] for r in labels])
+            except ValueError:
+                payload["reference"]=None
+        return payload
 
     def regenerate(self, key):
         record = self.playback.get(key)
@@ -171,11 +191,12 @@ class Workflow:
                     (("train", range(1000, 1048)), ("validation", range(1048, 1060)), ("holdout", ()))}
         record = read(self.weights[model].parent / "run.json")
         prior = (record.get("parent") or {}).get("lineage", {})
-        return {k: sorted(set(record["selection"].get(k, [])) | set(prior.get(k, [])))
+        return {k: sorted(set(record["selection"].get(k, [])) | set(prior.get(k, [])) |
+                           ({f"sim/{s}" for s in record.get("extra_seeds",[])} if k=="train" else set()))
                 for k in ("train", "validation", "holdout")}
 
     def start(self, *, version=None, model=None, name="", epochs=None, test=None,
-              settings=None, initialize_from=None, trial=None, formal=False):
+              settings=None, initialize_from=None, trial=None, formal=False, pipeline=None):
         with self.lock:
             if self.job["status"] == "running":
                 raise ValueError("已有任务运行中，请等待或停止当前任务")
@@ -195,7 +216,7 @@ class Workflow:
                     if initialize_from not in self.models:
                         raise ValueError("当前方案找不到微调起点")
                     source = self.models[initialize_from]
-                    if source["architecture"] != (settings or {}).get("architecture", DEFAULT_MODEL):
+                    if not pipeline and source["architecture"] != (settings or {}).get("architecture", DEFAULT_MODEL):
                         raise ValueError("微调时模型架构必须与初始权重一致")
                     if self.checksum(self.weights[initialize_from]) != source["sha256"]:
                         raise ValueError("初始权重校验失败")
@@ -210,6 +231,8 @@ class Workflow:
                         raise ValueError("测试集与父模型或当前模型的训练、验证场景重合")
                     members += lineage["train"] + lineage["validation"] + lineage["holdout"]
                     parent = dict(id=initialize_from, sha256=source["sha256"], lineage=lineage)
+                if pipeline:
+                    Pipeline.model_validate(pipeline).preflight(self.cfg,settings,source["architecture"] if parent else None,members,test)
             else:
                 if model not in self.models or not test:
                     raise ValueError("请选择可用模型")
@@ -230,7 +253,7 @@ class Workflow:
                         formal=formal, reports=[], verdict="incomplete" if formal else None,
                         planned=2*test["pairs"]*len(environments(test)) if test else 0,
                         weight_sha256=self.models[model]["sha256"] if formal else None,
-                        settings=settings, initialize_from=initialize_from, trial=trial)
+                        settings=settings, initialize_from=initialize_from, trial=trial,pipeline=pipeline, stages=[])
             Thread(target=self.work, args=(snapshot, parent), name="studio-worker").start()
             return self.job.copy()
 
@@ -251,9 +274,29 @@ class Workflow:
             key = job["run"]
             if snapshot:
                 weights = self.model_path(job)
-                metrics = train_selected(self.cfg, *snapshot, weights.parent, job["epochs"], on_metrics=epoch_end,
-                                         settings=job["settings"], parent=parent,
-                                         initialize=self.weights[parent["id"]] if parent else None)
+                initial = self.weights[parent["id"]] if parent else None
+                if job.get("pipeline"):
+                    def event(row=None, **changes):
+                        if row is not None:
+                            epoch_end(row)
+                        self.update(**changes)
+
+                    def publish(folder, record, last):
+                        if last:
+                            return
+                        name = f'{job["name"]} · {record["algorithm"].upper()} {len(self.job["stages"])+1}'
+                        with self.lock:
+                            self.register(folder.name,name,folder/"trajectory.npz",record["metrics"],
+                                          job["version"],job["created"])
+                            item = dict(id=folder.name,name=name,sha256=record["sha256"])
+                            self.update(stages=self.job["stages"]+[item])
+
+                    metrics=run_pipeline(self.cfg,*snapshot,weights.parent,Pipeline.model_validate(job["pipeline"]),
+                                         job["settings"],job["epochs"],source=initial,parent=parent,
+                                         on_event=event,check=self.check_stop,publish=publish)
+                else:
+                    metrics = train_selected(self.cfg, *snapshot, weights.parent, job["epochs"], on_metrics=epoch_end,
+                                             settings=job["settings"], parent=parent, initialize=initial)
                 with self.lock:
                     self.register(key, job["name"], weights, metrics, job["version"], job["created"])
                     self.update(metrics=metrics, sha256=self.models[key]["sha256"])
@@ -267,6 +310,8 @@ class Workflow:
             hint = "请检查数据集及输出目录" if self.job["stage"] == "train" else "请检查模型和场景配置"
             if self.job.get("active_mode") == "carla":
                 hint = "请检查本地 CARLA 0.9.16 实例、异步模式和场地占用"
+            if job.get("pipeline") and isinstance(exc,ValueError) and str(exc).startswith(("本轮","转向","当前行程","连续")):
+                hint=str(exc)
             self.update(status="failed", error=f"{type(exc).__name__} · {hint}", finished=now())
 
     def evaluate_job(self, job, on_episode):

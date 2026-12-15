@@ -60,6 +60,25 @@ NPZ 权重携带架构、栅格、采样和预测时刻契约，加载禁用 pic
 
 [扩展测试](../tests/test_extensions.py)遍历注册表，检查梯度、保存与重载、异常输出、确定性和左右弯。再补一条专门覆盖新行为的测试及一份不含保密数据的复现实例。
 
+## 训练阶段和输出接口
+
+参阅 [V2 使用手册](v2.md)和[可执行测试](../tests/test_v2.py)。每个训练任务同时有学习目标、算法顺序、模型架构与优化器。切换 Adam 和 AdamW 只改变优化器。训练入口为 [Pipeline](../carroute/train/algorithms.py)，[工作台](../carroute/studio/workflow.py)与[命令行](../carroute/train/recipe.py)均在创建任务前校验。
+
+| 组件 | 责任与约束 |
+|---|---|
+| [algorithms.py](../carroute/train/algorithms.py) | 定义算法、组合、参数范围、父权重兼容性、种子隔离。保留 97000–97029 和 98000–98029。 |
+| [pipeline.py](../carroute/train/pipeline.py) | 依次训练，每轮 DAgger 形成独立阶段。用 on_event 报告进度，check 响应停止，publish 登记完成的中间阶段。旧版轨迹 BC 入口保留。 |
+| [dagger.py](../carroute/train/dagger.py) | 从仿真第 3 帧开始，每隔 12 帧在访问到的状态查询专家。搜索延迟、转向和回正，逐步检查碰桶与出口。选择执行专家或学习者动作。不可恢复的状态计入跳过。 |
+| [转向监督](../carroute/train/steering.py) | 用相同仿真编号和方向重建示范，逐帧核对后才配对请求、上次请求与实际轮角。只给训练集尝试较小转幅增强，必须完整通过。验证和测试上一请求来自模型自身。 |
+| [转向网络](../carroute/model/steering.py) | 输入张量分别为 B×4×1×96×96、B×4×5 和 B×4。输出四轮目标角，顺序 FL、FR、RL、RR，单位度。用可行运动状态的凸组合保证轮间协调。载入时校验车型、采样和传感器。 |
+| [ppo.py](../carroute/train/ppo.py) | Gymnasium 二值动作。9 维观测为是否已起转、默认建议、归一化计数，以及两个动作各自的候选净距、航向误差和评分。干净几何只用于计算仿真奖励与判定。部署包只含冻结轨迹网络和数值策略参数。 |
+| [评估循环](../carroute/eval/four_wheel.py) | 轨迹网络用 predict，规划策略另有 choose，直接转向用 request 并跳过轨迹评分。车身推进、10 Hz 输入、执行轮角限速和碰撞判定共用。 |
+| [诊断](../carroute/diagnostics.py) | 分开统计请求和实际角度。累计请求变化为相邻帧各轮绝对差之和。距角度边界 0.1° 内计为接近限位，固定后轮不进入分母。P95 测量模型调用时间，排除通信、观测处理与几何搜索。 |
+
+**新增训练方法**时，先在 algorithms.py 写严格的配置模型、算法名称、组合顺序和兼容规则。在独立训练模块实现采集或优化逻辑，再在 pipeline.py 加入明确的调度分支。保持训练与推理分离，禁止在模型输入加入未来标签、真实布局或转弯答案。更新 [TrainingPlan.vue](../studio/src/TrainingPlan.vue) 中的目标过滤、默认值和可编辑参数，[StageCharts.vue](../studio/src/StageCharts.vue) 只展示该算法实际产生的指标。若引入新的输出语义，另设权重格式标识，在 [load_controller](../carroute/eval/report.py) 和闭环循环中实现对应接口。最后补充可导入配置、单阶段和组合训练、加载及隔离测试。
+
+**文件与恢复**。中间阶段位于最终目录同级的 -s1、-s2 等目录。每阶段保存 trajectory.npz 和 run.json。V2 记录包含算法、实际训练设置、父模型及哈希、数据分组指纹、额外采样种子、运行环境、指标和纠正文件摘要。命名沿用统一权重路径，格式由 NPZ 内 contract.format 决定。转向和策略训练另有 history.csv，纠正阶段有 corrections.json。重启后根据任务记录和 SHA-256 恢复已完成模型。缺失的中间权重不会登记，未完成的训练需重新提交。全量工作区可能含敏感数据，不用于公开分发。
+
 ## 本地 API
 
 用以下命令打印 JSON Schema，服务运行时也可读取 GET /api/contracts。请求体为 JSON。写入请求带 X-CarRoute 值 studio，按方案操作时带 X-CarRoute-Profile 值为方案 ID。未指定方案使用默认方案。下载链接也可带 profile 查询参数。
@@ -73,7 +92,10 @@ $py = ".\.venv-carla916\Scripts\python.exe"
 |---|---|
 | GET /api/state | 当前方案、数据指纹、行程、版本、模型、报告、任务、规则与注册项 |
 | POST /api/profiles/preview、/api/profiles | Profile 预检、保存 |
-| POST /api/recipes/prepare | carroute-trial-v1 配置，返回方案 id 和 trial，等待调用方启动 |
+| POST /api/sizes | SizeRequest 包含 profile、step、margin、length_limit、width_limit，返回搜索 id |
+| GET /api/sizes/{key}、POST /api/sizes/{key}/cancel | 读取进度及推荐、取消搜索。新搜索替代前一搜索，不修改已存方案 |
+| GET /api/corrections/{model} | 返回当前方案中该阶段的仿真采集帧和纠正点 |
+| POST /api/recipes/prepare | carroute-trial-v1 或 carroute-trial-v2 配置，返回方案 id 和 trial，等待调用方启动 |
 | POST /api/trial | 在对应方案提交 Trial，生成示范、训练并评估 |
 | POST /api/sets | Selection 包含 fingerprint、train、validation、holdout 和可选名称，holdout 缺省为空列表 |
 | POST /api/train/{version} | Experiment 可选择父权重、训练参数及普通评估计划 |
@@ -102,12 +124,12 @@ Invoke-RestMethod "$base/state" -Headers $headers
 ~~~powershell
 py -3.10 -m venv .venv-carla916
 $py = ".\.venv-carla916\Scripts\python.exe"
-& $py -m pip install -r requirements-dev.txt
+& $py -m pip install -r requirements-dev.txt -r requirements-ppo.txt
 npm.cmd --prefix studio ci
 .\studio\node_modules\.bin\playwright.cmd install chromium
-.\scripts\check.ps1 -Python $py -Browser
+.\scripts\check.ps1 -Python $py -Browser -Ppo
 ~~~
 
-[检查脚本](../scripts/check.ps1)依次执行 Ruff、Prettier、Vite 构建、核心测试、工作台 API 与工作流测试和验收规则测试。加 -Browser 会再跑三组 Chromium 流程，覆盖行程管理、车型与网络切换、训练、微调、隔离、配置重放、图表下载、正式验收和报告对比。任一步失败脚本返回非零退出码。
+[检查脚本](../scripts/check.ps1)依次执行 Ruff、Prettier、Vite 构建、核心测试、工作台 API 与工作流测试和验收规则测试。加 -Browser 会再跑三组 Chromium 流程，覆盖行程管理、车型与网络切换、训练、微调、隔离、配置重放、图表下载、正式验收和报告对比。加 -Ppo 会再验证尺寸预检和撤销、直接转向、DAgger 纠正回放与 PPO 训练，需安装 requirements-ppo.txt。任一步失败脚本返回非零退出码。
 
 [GitHub Actions](../.github/workflows/quality.yml) 在推送、拉取请求或手动触发时运行同一套离线检查。引擎测试独立进行，按[评估手册](evaluation.md)运行并保存实际地图、权重摘要与逐场记录。

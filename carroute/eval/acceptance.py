@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from carroute.diagnostics import controls, signals
+
 
 def implementation_digest():
     """跨 Windows/Linux 统一换行，只记录影响环境和判定的源码指纹。"""
@@ -63,6 +65,9 @@ def summarize(report):
         radius = math.sqrt(math.log(40) / (2 * len(pairs)))
         rate = passed / len(episodes)
         stats["layout_interval95"] = [max(0., rate-radius), min(1., rate+radius)]
+    diagnostics = controls(report)
+    if diagnostics:
+        stats['controls'] = diagnostics
     plan = report.get("release")
     if plan:
         valid = complete and set(cases) == expected_cases(plan)
@@ -93,6 +98,10 @@ def export_report(report, kind):
     """仅导出汇总与仿真场次，排除原始感知帧、工作区路径和实车行程。"""
     fields = ("seed", "direction", "reason", "min_gap_m", "wheel_center_gap_m", "width_m", "inner_length_m")
     rows = [{k: e.get(k) for k in fields} for e in report["episodes"]]
+    if any(any("target_deg" in f for f in e.get("frames", [])) for e in report["episodes"]):
+        for row, ep in zip(rows, report["episodes"]):
+            row.update(signals(ep))
+        fields = tuple(rows[0])
     if kind == "summary.json":
         keys = ("site", "motion", "start", "vehicle", "scenario", "sensor", "sampling", "implementation",
                 "sha256", "architecture", "release", "run", "environment", "dataset", "created")
