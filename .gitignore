@@ -18,6 +18,11 @@ local_docs/
 /data/
 *.jsonl
 *.local.yaml
+*.onnx
+*.ort
+*.engine
+*.plan
+/sdk/build/
 *.npz
 !checkpoints/dr/trajectory.npz
 !checkpoints/four-wheel/trajectory.npz

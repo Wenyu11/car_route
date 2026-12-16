@@ -9,7 +9,13 @@ from carroute.eval.acceptance import implementation_digest, summarize
 from carroute.model.registry import load_model
 
 
-def load_controller(cfg, weights):
+def load_controller(cfg, weights, *, provider="cpu"):
+    from pathlib import Path
+    if Path(weights).suffix.lower() == ".onnx":
+        from carroute.deploy.runtime import OnnxSteering
+        return OnnxSteering(cfg, Path(weights).read_bytes(), provider)
+    if provider != "cpu":
+        raise ValueError("非 CPU 推理后端仅适用于 ONNX 文件")
     import json
     import numpy as np
     from carroute.model.steering import SteeringCNN
@@ -24,9 +30,9 @@ def load_controller(cfg, weights):
 
 
 def evaluate(cfg, weights, seed, pairs, start, *, host=None, port=2000, town=None, watch=False,
-             on_start=None, on_episode=None):
+             on_start=None, on_episode=None, provider="cpu"):
     spec = TrajectorySpec()
-    model = load_controller(cfg, weights)
+    model = load_controller(cfg, weights, provider=provider)
     session = nullcontext()
     if host:
         from carroute.simulated.server import Scene
@@ -36,7 +42,7 @@ def evaluate(cfg, weights, seed, pairs, start, *, host=None, port=2000, town=Non
         if cfg["vehicle"].get("front_only"):
             motion = "front_only_kinematic"
         report = dict(site=scene.info if scene else None, motion=motion, start=start,
-                      architecture=model.architecture,
+                      architecture=model.architecture, backend=f"onnxruntime:{provider}" if hasattr(model, "session") else "torch",
                       sensor=cfg["sensor"], sampling=asdict(spec), implementation=implementation_digest(),
                       environment="carla" if host else "offline",
                       sha256=hashlib.sha256(weights.read_bytes()).hexdigest(),

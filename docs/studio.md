@@ -72,6 +72,13 @@ npm.cmd --prefix studio run build
 
 ![四轮基线模型、权重位置和历史评估](images/studio/manual-models.png)
 
+### 导出 ONNX
+
+1. 在工作台的 Python 环境安装 `python -m pip install -r requirements-deploy.txt`。从旧版升级时先执行 `npm.cmd --prefix studio run build`，再重启服务。
+2. 导入 [5380 直接转向示例](../configs/examples/5380-steering-bc_dagger.json) 试跑，或在“模型库”选已有的直接转向模型。前轮和四轮车型都输出四个角。轨迹模型和 PPO 时机策略仍需配套控制器，暂不支持单图导出。
+3. 在“ONNX Runtime 部署”中选择“导出部署包”。首次接入散点建议使用 ZIP，已有相同预处理时可选“仅下载 ONNX”。导出会核对原权重摘要并比较 PyTorch 和 ORT CPU 结果，无需连接 CARLA。
+4. 解压后按 [SDK 手册](../sdk/README.md) 回放。导出包中含模型参数和车型配置，分享前需确认权限。工作台只使用合成回放做导出检查，未打包行程库。
+
 ### 闭环评估
 
 **正式验收** 使用当前车型方案的规则，默认离线 30 组、60 次、综合通过率至少 90%。可选择仅 CARLA 或两者都通过。**普通评估** 用于探索参数，训练后的自动评估也属于普通评估。进入“闭环结果与模型对比”，选两份报告比较，在右上方下载 JSON 和 CSV。具体判定、图表和复现步骤见[评估与验收手册](evaluation.md)。

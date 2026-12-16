@@ -79,6 +79,14 @@ NPZ 权重携带架构、栅格、采样和预测时刻契约，加载禁用 pic
 
 **文件与恢复**。中间阶段位于最终目录同级的 -s1、-s2 等目录。每阶段保存 trajectory.npz 和 run.json。V2 记录包含算法、实际训练设置、父模型及哈希、数据分组指纹、额外采样种子、运行环境、指标和纠正文件摘要。命名沿用统一权重路径，格式由 NPZ 内 contract.format 决定。转向和策略训练另有 history.csv，纠正阶段有 corrections.json。重启后根据任务记录和 SHA-256 恢复已完成模型。缺失的中间权重不会登记，未完成的训练需重新提交。全量工作区可能含敏感数据，不用于公开分发。
 
+## 推理部署契约
+
+`POST /api/models/{model}/export/{kind}` 使用工作台原有的本机请求头和方案作用域。kind 取 zip 或 onnx，仅从已登记权重导出。训练任务运行时禁止导出。依赖可用性和架构标识在 `/api/state` 的 deployment 字段中。
+
+`carroute/deploy/graph.py` 将直接转向网络的单层 GRU 按四帧展开，使用标准 ONNX opset 17。输入输出语义由 `contract.py` 管理，嵌入模型并写入 manifest。Python 复用训练时的散点预处理，C++ 的 `sdk/src/window.cpp` 独立实现同一逻辑。变更栅格、时间窗口、轮序或角度单位时须更新格式版本、两端校验和[接口说明](../sdk/README.md)。新增可导出架构需要提供明确的张量映射和参考输出，不能只放开工作台按钮。
+
+安装开发与部署依赖后运行 `.\scripts\check.ps1 -Deploy`。设置环境变量 `CARROUTE_REPLAY` 为编译好的 carroute_replay.exe 绝对路径可同时对照 C++ 前轮及四轮回放。额外安装 PPO 和 Chromium 后加 `-Ppo -Browser` 可检查训练后下载流程。
+
 ## 本地 API
 
 用以下命令打印 JSON Schema，服务运行时也可读取 GET /api/contracts。请求体为 JSON。写入请求带 X-CarRoute 值 studio，按方案操作时带 X-CarRoute-Profile 值为方案 ID。未指定方案使用默认方案。下载链接也可带 profile 查询参数。

@@ -8,6 +8,7 @@
 
 | 想完成的任务 | 入口 |
 |---|---|
+| 导出标准 ONNX，用 Python 或 C++ 回放锥桶散点 | [工作台导出](docs/studio.md#导出-onnx) · [Orin 与 ONNX Runtime SDK](sdk/README.md) |
 | 直接输出逐轮请求角、聚合纠正样本、训练 PPO | [V2 训练与回放](docs/v2.md) · [评估结果](reports/carla-0.9.16/v2/README.md) |
 | 搜索严格直角弯尺寸并撤销修改 | [场地预检](docs/v2.md#先确认场地能否通过) |
 | 首次安装，筛选行程，训练与微调 | [工作台手册](docs/studio.md) · [车型与试跑配置](docs/profiles.md) |

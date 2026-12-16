@@ -2,6 +2,7 @@
 import { computed, ref, watch, reactive } from 'vue'
 import TrainingPlan from './TrainingPlan.vue'
 import StageCharts from './StageCharts.vue'
+import Deployment from './Deployment.vue'
 import ReportReview from './ReportReview.vue'
 import {
   Play,
@@ -379,6 +380,7 @@ function last(id) {
               继续微调
             </button>
           </div>
+          <Deployment :key="model.id" :model="model" />
         </div>
         <div class="card panel">
           <h2><ChartLine />评估记录</h2>

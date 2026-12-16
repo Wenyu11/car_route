@@ -10,6 +10,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
 
 from carroute.data.drives import load_drives, read_jsonl
+from carroute.deploy import available
+from carroute.deploy.contract import ARCH as STEERING_ARCH
 from carroute.eval.recorded import predict_drive
 from carroute.eval.acceptance import export_report
 from carroute.model.registry import DEFAULT_MODEL, MODELS
@@ -69,6 +71,30 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
             raise HTTPException(404)
         return FileResponse(path, media_type="image/svg+xml" if file == "fit.svg" else "text/csv")
 
+    @app.post("/api/models/{model}/export/{kind}")
+    def export_model(model: str, kind: str, flow: Workflow = Depends(selected)):
+        from carroute.deploy.export import package
+        if kind not in ("zip", "onnx"):
+            raise HTTPException(404)
+        # Serialize model initialization with Studio training. Never accept a
+        # client-provided filesystem path and never include drive library files.
+        with registry.lock, flow.lock:
+            if model not in flow.models:
+                raise HTTPException(404, "当前方案找不到模型")
+            record = flow.models[model]
+            if record["architecture"] != STEERING_ARCH:
+                raise ValueError("需要直接转向模型，轨迹或 PPO 不能直接输出四轮请求角")
+            if any(x.job["status"] == "running" for x in registry.opened.values()):
+                raise HTTPException(409, "请等待当前任务完成")
+            try:
+                data = package(flow.weights[model], cfg=flow.cfg, expected_sha=record["sha256"],
+                               only_model=kind=="onnx")
+            except (ImportError, OSError) as exc:
+                raise ValueError("请检查权重、SDK 源文件和 requirements-deploy.txt 依赖") from exc
+        filename = f"steering-{record['sha256'][:12]}.{kind}"
+        return Response(data, media_type="application/zip" if kind=="zip" else "application/octet-stream",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
     @app.get("/api/corrections/{model}")
     def corrections(model: str, flow: Workflow = Depends(selected)):
         if model not in flow.weights or model=="baseline":
@@ -116,6 +142,7 @@ def create_app(config, drives, root, epochs, reports=(), carla_port=None):
                         jobs=list(flow.history.values()), models=list(flow.models.values()),
                         reports=list(flow.reports.values()), preferred=flow.preferred,
                         releasePlan=flow.release_plan or ReleasePlan().model_dump(),
+                        deployment=dict(architecture=STEERING_ARCH, available=available()),
                         pipelines=PIPELINES,workspace=str(lib.root), allowReal=lib.allow_real, carlaPort=flow.port, epochs=epochs,
                         vehicle=flow.cfg["vehicle"], scenario=flow.cfg["scenario"],
                         architectures={k: m.title for k, m in MODELS.items()}, defaultArchitecture=DEFAULT_MODEL,

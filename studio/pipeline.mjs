@@ -63,6 +63,23 @@ try {
     await page.getByText('轮角曲线与起转时机').click()
     await page.locator('.angle-plots').waitFor()
     await shot('playback-' + goal)
+    if (goal === 'steering' && process.env.STUDIO_TEST_EXPORT) {
+      await page.locator('nav button').filter({ hasText: '模型库' }).click()
+      await page.locator('tbody tr').filter({ hasText: '5380 steering bc_dagger' }).first().click()
+      for (const [name, extension] of [
+        ['导出部署包', '.zip'],
+        ['仅下载 ONNX', '.onnx'],
+      ]) {
+        const [dl] = await Promise.all([
+          page.waitForEvent('download', { timeout: 60000 }),
+          button(name).click(),
+        ])
+        assert.ok(dl.suggestedFilename().endsWith(extension))
+        assert.equal(await dl.failure(), null)
+      }
+      await shot('deployment')
+      console.log('ONNX downloads passed')
+    }
     console.log(goal, 'passed')
   }
   assert.deepEqual(errors, [])

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Python = '.\.venv-carla916\Scripts\python.exe', [switch]$Browser, [switch]$Ppo)
+param([string]$Python = '.\.venv-carla916\Scripts\python.exe', [switch]$Browser, [switch]$Ppo, [switch]$Deploy)
 
 $ErrorActionPreference = 'Stop'
 function Invoke-CarRouteCheck {
@@ -17,8 +17,18 @@ try {
     Invoke-CarRouteCheck 'npm.cmd' @('--prefix', 'studio', 'run', 'build')
     Invoke-CarRouteCheck $Python @('-m', 'tests.run_all')
     Invoke-CarRouteCheck $Python @('-m', 'unittest', 'tests.test_studio_api', 'tests.test_studio_flow', 'tests.test_acceptance', 'tests.test_v2')
+    if ($Deploy) {
+        Invoke-CarRouteCheck $Python @('-c', 'import onnx, onnxruntime')
+        Invoke-CarRouteCheck $Python @('-m', 'unittest', 'tests.test_deploy')
+    }
     if ($Ppo) {
-        Invoke-CarRouteCheck $Python @('-m', 'tests.studio_browser', '--pipeline')
+        $previous = $env:STUDIO_TEST_EXPORT
+        try {
+            if ($Deploy) { $env:STUDIO_TEST_EXPORT = '1' }
+            Invoke-CarRouteCheck $Python @('-m', 'tests.studio_browser', '--pipeline')
+        } finally {
+            $env:STUDIO_TEST_EXPORT = $previous
+        }
     }
     if ($Browser) {
         Invoke-CarRouteCheck $Python @('-m', 'tests.studio_browser')

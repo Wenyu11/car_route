@@ -64,7 +64,7 @@ export function notify(text) {
   message.value = text
   clear = setTimeout(() => (message.value = ''), 4200)
 }
-export async function api(path, body) {
+export async function api(path, body, binary = false) {
   const scope = state.value?.profile || params.get('profile')
   const headers = scope ? { 'X-CarRoute-Profile': scope } : {}
   const res = await fetch(
@@ -93,7 +93,7 @@ export async function api(path, body) {
             : '请求失败，请检查本地服务',
     )
   }
-  return res.json()
+  return binary ? res.blob() : res.json()
 }
 let revision = 0
 export async function sync() {

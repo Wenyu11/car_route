@@ -36,6 +36,8 @@ def main(argv=None):
             p.add_argument("--town")
         if command == "evaluate":
             p.add_argument("--weights", type=Path, required=True)
+            p.add_argument("--provider", choices=("cpu", "cuda", "tensorrt"), default="cpu",
+                           help="ONNX Runtime EP priority for an exported steering .onnx")
             p.add_argument("--vehicle", type=Path, help="Local geometry YAML")
             p.add_argument("--start", choices=["offset", "center", "align"])
             p.add_argument("--seed", type=int, default=70000)
@@ -99,7 +101,7 @@ def main(argv=None):
 
     report = evaluate(cfg, args.weights, args.seed, args.pairs, args.start,
                       host=None if args.offline else args.host, port=args.port, town=args.town,
-                      watch=args.watch, on_start=lambda site: print(site, flush=True), on_episode=progress)
+                      watch=args.watch, provider=args.provider, on_start=lambda site: print(site, flush=True), on_episode=progress)
     print(f"{report['passed']}/{report['total']} passed")
     args.out.parent.mkdir(exist_ok=True, parents=True)
     with args.out.open("x", encoding="utf8") as f:
